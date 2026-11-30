@@ -169,12 +169,19 @@ class IbkrClient:
 
     async def _get(self, url: str, params: dict) -> httpx.Response:
         """GET без утечки токена в текст ошибок (в URL ошибок httpx он был бы виден)."""
-        try:
-            resp = await self._http.get(url, params=params)
-        except httpx.TimeoutException as exc:
-            raise IbkrError("IBKR не ответил вовремя. Попробуйте через пару минут.") from exc
-        except httpx.HTTPError as exc:
-            raise IbkrError(f"Нет связи с IBKR ({type(exc).__name__}).") from exc
+        for attempt in range(3):
+            try:
+                resp = await self._http.get(url, params=params)
+                break
+            except httpx.TransportError as exc:  # кратковременный сбой сети — пробуем ещё раз
+                if attempt == 2:
+                    if isinstance(exc, httpx.TimeoutException):
+                        raise IbkrError("IBKR не ответил вовремя. Попробуйте через пару минут.") from exc
+                    raise IbkrError(
+                        f"Нет связи с IBKR ({type(exc).__name__}). По выходным у IBKR бывают техработы — "
+                        "попробуйте позже."
+                    ) from exc
+                await asyncio.sleep(5 * (attempt + 1))
         if resp.status_code >= 400:
             raise IbkrError(f"IBKR ответил ошибкой HTTP {resp.status_code}.")
         return resp
