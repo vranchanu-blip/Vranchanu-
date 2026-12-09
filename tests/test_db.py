@@ -27,3 +27,13 @@ async def test_upgrade_drops_old_parts_tables(tmp_path):
         assert {"users", "places", "reminders", "ibkr_accounts"} <= tables
         assert (await db.fetchone("SELECT id FROM users"))["id"] == 1
         await db.close()
+
+
+async def test_failed_connect_closes_connection(tmp_path, monkeypatch):
+    import pytest
+    import bot.db as dbmod
+    monkeypatch.setattr(dbmod, "SCHEMA", "THIS IS NOT SQL;")
+    db = Database(str(tmp_path / "x.db"))
+    with pytest.raises(Exception):
+        await db.connect()
+    assert db.conn is None

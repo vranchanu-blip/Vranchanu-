@@ -98,6 +98,16 @@ class Database:
             os.makedirs(os.path.dirname(self.path) or ".", exist_ok=True)
         self.conn = await aiosqlite.connect(self.path)
         self.conn.row_factory = aiosqlite.Row
+        try:
+            await self._prepare()
+        except BaseException:
+            # Иначе поток aiosqlite не даст процессу завершиться, и служба не перезапустится.
+            await self.conn.close()
+            self.conn = None
+            raise
+
+    async def _prepare(self) -> None:
+        assert self.conn
         # Результаты PRAGMA дочитываем: незакрытый запрос держит блокировку и ломает DROP TABLE.
         for pragma in ("PRAGMA foreign_keys = ON", "PRAGMA journal_mode = WAL"):
             async with self.conn.execute(pragma) as cur:

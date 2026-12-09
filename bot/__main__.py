@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 from typing import Any, Awaitable, Callable
 
 from aiogram import BaseMiddleware, Bot, Dispatcher
@@ -76,4 +77,10 @@ async def main() -> None:
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    try:
+        asyncio.run(main())
+    finally:
+        # Если что-то пошло не так, процесс всё равно должен завершиться — systemd перезапустит его
+        # и при перезапуске подтянет свежий код.
+        logging.shutdown()
+        os._exit(1)
