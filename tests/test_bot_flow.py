@@ -123,7 +123,7 @@ async def test_full_flow(env, monkeypatch):
     r = await msg("/start")
     assert "Test!" in r.text and "Чем займёмся" in r.text
     titles = [b.text for row in r.reply_markup.inline_keyboard for b in row]
-    assert titles[:4] == ["🌤 Погода", "📈 Рынки", "📝 Дела", "🔧 Запчасти"]
+    assert titles[:3] == ["🌤 Погода", "📈 Рынки", "📝 Дела"] and "🔧 Запчасти" not in titles
 
     # первое место
     r = await cb("m:weather")
