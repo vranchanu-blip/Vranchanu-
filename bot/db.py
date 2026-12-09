@@ -63,15 +63,14 @@ CREATE TABLE IF NOT EXISTS todo_items (
     created_at  TEXT NOT NULL
 );
 
--- Таблицы удалённого модуля «Запчасти» (в них были ключи eBay)
-DROP TABLE IF EXISTS parts_settings;
-DROP TABLE IF EXISTS parts_seen;
-
 CREATE TABLE IF NOT EXISTS kv (
     key   TEXT PRIMARY KEY,
     value TEXT
 );
 """
+
+# Таблицы удалённых модулей: стираем при запуске («Запчасти» хранили ключи eBay).
+DROPPED_TABLES = ["parts_seen", "parts_settings"]
 
 # Колонки, добавленные позже: (таблица, колонка, тип). Добавляются, если их ещё нет.
 MIGRATIONS = [
@@ -99,9 +98,13 @@ class Database:
             os.makedirs(os.path.dirname(self.path) or ".", exist_ok=True)
         self.conn = await aiosqlite.connect(self.path)
         self.conn.row_factory = aiosqlite.Row
-        await self.conn.execute("PRAGMA foreign_keys = ON")
-        await self.conn.execute("PRAGMA journal_mode = WAL")
+        # Результаты PRAGMA дочитываем: незакрытый запрос держит блокировку и ломает DROP TABLE.
+        for pragma in ("PRAGMA foreign_keys = ON", "PRAGMA journal_mode = WAL"):
+            async with self.conn.execute(pragma) as cur:
+                await cur.fetchall()
         await self.conn.executescript(SCHEMA)
+        for table in DROPPED_TABLES:
+            await self.conn.execute(f"DROP TABLE IF EXISTS {table}")
         for table, column, kind in MIGRATIONS:
             async with self.conn.execute(f"PRAGMA table_info({table})") as cur:
                 existing = {row[1] for row in await cur.fetchall()}
