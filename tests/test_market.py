@@ -46,3 +46,11 @@ def test_render():
     assert "Nasdaq-100</b> — нет данных" in text
     assert "S&amp;P 500" in text and "<i>$/унция</i>" in text
     assert "биржа США закрыта" in text
+
+
+def test_render_markets_uses_given_timezone():
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    tz = ZoneInfo("Asia/Riyadh")
+    text = render_markets([("📊", True, [])], tz=tz)
+    assert f"обновлено {datetime.now(tz):%H:%M}" in text

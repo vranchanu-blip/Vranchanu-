@@ -16,6 +16,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 
 from bot.core.registry import AppContext, Module
+from bot.core.usertz import user_zone
 
 log = logging.getLogger(__name__)
 
@@ -40,8 +41,8 @@ HELP = (
 )
 
 
-def greeting(name: str | None) -> str:
-    hour = datetime.now(TZ).hour
+def greeting(name: str | None, tz: ZoneInfo = TZ) -> str:
+    hour = datetime.now(tz).hour
     hello = (
         "Доброе утро" if 5 <= hour < 12 else
         "Добрый день" if 12 <= hour < 18 else
@@ -72,7 +73,7 @@ def setup_core(ctx: AppContext, modules: list[Module]) -> Router:
     @router.message(CommandStart())
     async def start(message: Message, state: FSMContext) -> None:
         await state.clear()
-        await message.answer(greeting(message.from_user.first_name), reply_markup=main_menu_kb(modules))
+        await message.answer(greeting(message.from_user.first_name, await user_zone(ctx.db, message.from_user.id)), reply_markup=main_menu_kb(modules))
 
     @router.message(Command("help"))
     async def help_cmd(message: Message) -> None:
@@ -81,7 +82,7 @@ def setup_core(ctx: AppContext, modules: list[Module]) -> Router:
     @router.callback_query(F.data == "core:main")
     async def main_cb(call: CallbackQuery, state: FSMContext) -> None:
         await state.clear()
-        await call.message.edit_text(greeting(call.from_user.first_name), reply_markup=main_menu_kb(modules))
+        await call.message.edit_text(greeting(call.from_user.first_name, await user_zone(ctx.db, call.from_user.id)), reply_markup=main_menu_kb(modules))
         await call.answer()
 
     @router.callback_query(F.data == "core:help")
@@ -92,7 +93,7 @@ def setup_core(ctx: AppContext, modules: list[Module]) -> Router:
     @router.message(Command("cancel"))
     async def cancel(message: Message, state: FSMContext) -> None:
         await state.clear()
-        await message.answer("Отменено.\n\n" + greeting(message.from_user.first_name), reply_markup=main_menu_kb(modules))
+        await message.answer("Отменено.\n\n" + greeting(message.from_user.first_name, await user_zone(ctx.db, message.from_user.id)), reply_markup=main_menu_kb(modules))
 
     # ---------- админка ----------
     @router.message(Command("admin"), F.from_user.id.in_(admins))

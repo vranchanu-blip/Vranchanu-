@@ -15,6 +15,7 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, InlineKeyboardButton as Btn, InlineKeyboardMarkup, Message
 
 from bot.core.registry import AppContext, Module
+from bot.core.usertz import user_zone
 from bot.db import utcnow
 from bot.modules.portfolio.ibkr import IbkrClient, IbkrError, Portfolio, parse_statement
 from bot.modules.portfolio.market import GROUPS, Instrument, MarketClient, Quote
@@ -99,6 +100,7 @@ def portfolio_block(pf: Portfolio | Exception | None) -> list[str]:
 def render_markets(
     groups: list[tuple[str, bool, list[tuple[Instrument, Quote | Exception]]]],
     portfolio: Portfolio | Exception | None = None,
+    tz: ZoneInfo = TZ,
 ) -> str:
     lines: list[str] = []
     us_open: bool | None = None
@@ -123,7 +125,7 @@ def render_markets(
     if us_open is not None:
         lines.append("<i>" + ("🟢 биржа США: торги идут" if us_open
                               else "🌙 биржа США закрыта — цены последнего закрытия") + "</i>")
-    lines.append(f"<i>Yahoo Finance, задержка до 15 мин · обновлено {datetime.now(TZ):%H:%M}</i>")
+    lines.append(f"<i>Yahoo Finance, задержка до 15 мин · обновлено {datetime.now(tz):%H:%M}</i>")
     return "\n".join(lines)
 
 
@@ -246,6 +248,7 @@ def setup(ctx: AppContext) -> Module:
         return render_markets(
             [(title, us, [(inst, quotes[inst.symbol]) for inst in items]) for title, us, items in GROUPS],
             pf,
+            await user_zone(ctx.db, user_id),
         )
 
     async def creds(user_id: int):
