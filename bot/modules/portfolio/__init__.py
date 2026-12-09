@@ -16,13 +16,14 @@ from aiogram.types import CallbackQuery, InlineKeyboardButton as Btn, InlineKeyb
 
 from bot.core.registry import AppContext, Module
 from bot.db import utcnow
-from bot.modules.portfolio.ibkr import IbkrClient, IbkrError, Portfolio
+from bot.modules.portfolio.ibkr import IbkrClient, IbkrError, Portfolio, parse_statement
 from bot.modules.portfolio.market import GROUPS, Instrument, MarketClient, Quote
 
 log = logging.getLogger(__name__)
 
 TZ = ZoneInfo("Europe/Bucharest")
 MAX_POSITIONS = 20
+STALE_NOTE = "⏳ <i>IBKR сейчас не отвечает — показан последний полученный отчёт.</i>"
 CUR_SIGN = {"USD": "$", "EUR": "€", "GBP": "£", "CHF": "CHF", "RON": "lei"}
 
 IBKR_HELP = (
@@ -87,7 +88,10 @@ def portfolio_block(pf: Portfolio | Exception | None) -> list[str]:
         f"За день ({day[0]:%d.%m}): {change(day[1])}" if day else "За день: —",
         f"С начала года: {change(pf.ytd_pct)}",
     ]
-    if not day or pf.ytd_pct is None:
+    if pf.stale:
+        lines.append(f"<i>⏳ IBKR сейчас не отвечает — данные на {pf.as_of:%d.%m}</i>" if pf.as_of
+                     else "<i>⏳ IBKR сейчас не отвечает — показаны прошлые данные</i>")
+    elif not day or pf.ytd_pct is None:
         lines.append("<i>⚙️ нужна настройка отчёта IBKR — см. «🏦 Мой портфель IBKR»</i>")
     return lines + [""]
 
@@ -204,14 +208,30 @@ def setup(ctx: AppContext) -> Module:
         [Btn(text="🏠 Главное меню", callback_data="core:main")],
     )
 
+    async def load_portfolio(user_id: int, row, fresh: bool = False) -> Portfolio:
+        """Свежий отчёт IBKR; если IBKR не ответил — последний удачный, помеченный как устаревший."""
+        key = f"ibkr_last:{user_id}"
+        try:
+            pf = await ibkr.portfolio(row["token"], row["query_id"], fresh=fresh)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("ibkr fetch failed: %r", exc)
+            saved = await ctx.db.get_kv(key)
+            if not saved:
+                raise
+            pf = parse_statement(saved)
+            pf.stale = True
+            return pf
+        if pf.raw:
+            await ctx.db.set_kv(key, pf.raw)
+        return pf
+
     async def my_portfolio(user_id: int) -> Portfolio | Exception | None:
         row = await creds(user_id)
         if not row:
             return None
         try:
-            return await ibkr.portfolio(row["token"], row["query_id"])
+            return await load_portfolio(user_id, row)
         except Exception as exc:  # noqa: BLE001
-            log.warning("ibkr for markets failed: %r", exc)
             return exc
 
     async def markets_view(user_id: int) -> str:
@@ -244,13 +264,16 @@ def setup(ctx: AppContext) -> Module:
             [Btn(text="⬅️ Рынки", callback_data="m:portfolio")],
         )
         try:
-            pf = await ibkr.portfolio(row["token"], row["query_id"], fresh=fresh)
+            pf = await load_portfolio(user_id, row, fresh=fresh)
         except IbkrError as exc:
             return f"⚠️ {escape(str(exc))}", markup
         except Exception:  # noqa: BLE001
             log.exception("ibkr fetch failed")
             return "⚠️ Не удалось получить отчёт IBKR. Попробуйте позже.", markup
-        return render_ibkr(pf), markup
+        text = render_ibkr(pf)
+        if pf.stale:
+            text = STALE_NOTE + "\n\n" + text
+        return text, markup
 
     # ---------- рынки ----------
     @router.callback_query(F.data.in_({"m:portfolio", "pf:refresh"}))
@@ -337,6 +360,7 @@ def setup(ctx: AppContext) -> Module:
         if row:
             ibkr.forget(row["token"], row["query_id"])
         await ctx.db.execute("DELETE FROM ibkr_accounts WHERE user_id = ?", (call.from_user.id,))
+        await ctx.db.execute("DELETE FROM kv WHERE key = ?", (f"ibkr_last:{call.from_user.id}",))
         await safe_edit(call, *await ibkr_view(call.from_user.id))
         await call.answer("IBKR отключён. Токен можно отозвать в кабинете IBKR.")
 

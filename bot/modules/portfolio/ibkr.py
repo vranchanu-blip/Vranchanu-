@@ -68,6 +68,8 @@ class Portfolio:
     nav_history: dict[date, float] = field(default_factory=dict)  # стоимость счёта по дням
     period_start: date | None = None
     period_twr: float | None = None   # доходность за период отчёта (%, без учёта пополнений)
+    raw: str | None = None            # исходный XML — чтобы сохранить последний удачный отчёт
+    stale: bool = False               # показан сохранённый отчёт, свежий получить не удалось
 
     @property
     def day_change(self) -> tuple[date, float] | None:
@@ -191,7 +193,9 @@ class IbkrClient:
         hit = self._cache.get(key)
         if hit and not fresh and time.monotonic() - hit[0] < self.CACHE_TTL:
             return hit[1]
-        pf = parse_statement(await self._fetch(token, query_id))
+        xml_text = await self._fetch(token, query_id)
+        pf = parse_statement(xml_text)
+        pf.raw = xml_text
         self._cache[key] = (time.monotonic(), pf)
         return pf
 

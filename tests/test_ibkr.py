@@ -174,3 +174,11 @@ def test_markets_portfolio_row_under_indices():
     old = render_markets([("📊", True, []), ("🪙", False, [])], parse_statement(STATEMENT))
     assert "За день: —" in old and "настройка отчёта IBKR" in old
     assert "Мой портфель" not in render_markets([("📊", True, []), ("🪙", False, [])], None)
+
+
+def test_stale_row_in_markets():
+    from bot.modules.portfolio import render_markets
+    pf = parse_statement(YTD_STATEMENT)
+    pf.stale = True
+    text = render_markets([("📊", True, []), ("🪙", False, [])], pf)
+    assert "IBKR сейчас не отвечает — данные на 24.11" in text and "настройка отчёта" not in text

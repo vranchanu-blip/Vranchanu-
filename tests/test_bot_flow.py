@@ -183,7 +183,7 @@ async def test_full_flow(env, monkeypatch):
     r = await cb("m:portfolio")
     assert "S&amp;P 500</b> — нет данных" in r.text and "Биткоин</b> — нет данных" in r.text
 
-    from bot.modules.portfolio.ibkr import IbkrClient, parse_statement
+    from bot.modules.portfolio.ibkr import IbkrClient, IbkrError, parse_statement
     from tests.test_ibkr import STATEMENT
 
     async def fake_portfolio(self, token, query_id, fresh=False):
@@ -204,7 +204,17 @@ async def test_full_flow(env, monkeypatch):
     assert "IBKR подключён" in r.text and "AAPL" in r.text
     r = await cb("pf:ibkr")
     assert "Портфель IBKR" in r.text
+
+    # IBKR перестал отвечать — показываем последний сохранённый отчёт
+    async def broken(self, token, query_id, fresh=False):
+        raise IbkrError("Нет связи с IBKR (ConnectError).")
+
+    await db.set_kv("ibkr_last:1", STATEMENT)
+    monkeypatch.setattr(IbkrClient, "portfolio", broken)
+    r = await cb("pf:ibkr:refresh")
+    assert "показан последний полученный отчёт" in r.text and "AAPL" in r.text
     r = await cb("pf:ibkr:offok")
     assert "Flex Query" in r.text and await db.fetchone("SELECT * FROM ibkr_accounts") is None
+    assert await db.get_kv("ibkr_last:1") is None
     r = await cb("core:main")
     assert "Чем займёмся" in r.text
