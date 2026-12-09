@@ -340,4 +340,4 @@ def setup(ctx: AppContext) -> Module:
         await safe_edit(call, *await ibkr_view(call.from_user.id))
         await call.answer("IBKR отключён. Токен можно отозвать в кабинете IBKR.")
 
-    return Module(key="portfolio", title="💼 Портфель", router=router)
+    return Module(key="portfolio", title="📈 Рынки", router=router)
