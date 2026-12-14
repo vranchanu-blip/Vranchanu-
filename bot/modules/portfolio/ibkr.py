@@ -97,15 +97,44 @@ class Portfolio:
     raw: str | None = None            # исходный XML — чтобы сохранить последний удачный отчёт
     stale: bool = False               # показан сохранённый отчёт, свежий получить не удалось
     error: str | None = None          # почему не удалось получить свежий
+    flows: dict[date, float] = field(default_factory=dict)  # пополнения(+)/выводы(−) по дням, в базе
+    has_cash_transactions: bool = False   # в отчёте есть раздел «Денежные операции»
+
+    @property
+    def _last_two_days(self) -> tuple[date, date] | None:
+        days = sorted(d for d, v in self.nav_history.items() if v)
+        return (days[-2], days[-1]) if len(days) >= 2 else None
 
     @property
     def day_change(self) -> tuple[date, float] | None:
-        """Изменение стоимости за последний день отчёта, %."""
-        days = sorted(d for d, v in self.nav_history.items() if v)
-        if len(days) < 2:
+        """Изменение стоимости счёта за последний день отчёта, % (пополнения входят)."""
+        pair = self._last_two_days
+        if not pair:
             return None
-        last, prev = days[-1], days[-2]
+        prev, last = pair
         return last, (self.nav_history[last] / self.nav_history[prev] - 1) * 100
+
+    @property
+    def day_value_change(self) -> tuple[date, float] | None:
+        """Изменение стоимости счёта за последний день, в базовой валюте."""
+        pair = self._last_two_days
+        if not pair:
+            return None
+        prev, last = pair
+        return last, self.nav_history[last] - self.nav_history[prev]
+
+    @property
+    def day_return(self) -> tuple[date, float] | None:
+        """Доходность за последний день без учёта пополнений и выводов, %.
+
+        Нужен раздел «Денежные операции» (Cash Transactions) — иначе пополнения не видны.
+        """
+        pair = self._last_two_days
+        if not pair or not self.has_cash_transactions:
+            return None
+        prev, last = pair
+        flow = self.flows.get(last, 0.0)
+        return last, ((self.nav_history[last] - flow) / self.nav_history[prev] - 1) * 100
 
     @property
     def ytd_pct(self) -> float | None:
@@ -172,6 +201,18 @@ def parse_statement(xml_text: str) -> Portfolio:
             day = _date(row.get("reportDate"))
             if day:
                 pf.nav_history[day] = pf.nav_history.get(day, 0.0) + _f(row.get("total"))
+        if st.find("CashTransactions") is not None:
+            pf.has_cash_transactions = True
+        for tx in st.iter("CashTransaction"):
+            if "deposit" not in (tx.get("type") or "").lower():   # «Deposits/Withdrawals»
+                continue
+            if (tx.get("levelOfDetail") or "DETAIL").upper() not in ("DETAIL", ""):
+                continue  # итоговые строки дублируют отдельные операции
+            day = (_date(tx.get("reportDate")) or _date(tx.get("settleDate"))
+                   or _date((tx.get("dateTime") or "").split(";")[0].split(",")[0]))
+            if day:
+                fx = _f(tx.get("fxRateToBase")) or 1.0
+                pf.flows[day] = pf.flows.get(day, 0.0) + _f(tx.get("amount")) * fx
         for cr in st.iter("CashReportCurrency"):
             if cr.get("currency") == "BASE_SUMMARY":
                 pf.cash = (pf.cash or 0.0) + _f(cr.get("endingCash"))

@@ -141,7 +141,14 @@ YTD_STATEMENT = STATEMENT.replace(
     '<EquitySummaryInBase>'
     '<EquitySummaryByReportDateInBase reportDate="20261121" total="6300" />'
     '<EquitySummaryByReportDateInBase reportDate="20261124" total="6240.5" />'
-    '</EquitySummaryInBase>',
+    '</EquitySummaryInBase>'
+    '<CashTransactions>'
+    '<CashTransaction type="Deposits/Withdrawals" currency="EUR" fxRateToBase="1.05" amount="100" '
+    'reportDate="20261124" levelOfDetail="DETAIL" />'
+    '<CashTransaction type="Dividends" currency="USD" fxRateToBase="1" amount="10" reportDate="20261124" />'
+    '<CashTransaction type="Deposits/Withdrawals" currency="EUR" fxRateToBase="1.05" amount="100" '
+    'reportDate="20261124" levelOfDetail="SUMMARY" />'
+    '</CashTransactions>',
 )
 
 
@@ -150,11 +157,16 @@ def test_day_and_ytd():
     day, pct = pf.day_change
     assert str(day) == "2026-11-24" and round(pct, 2) == round((6240.5 / 6300 - 1) * 100, 2)
     assert pf.ytd_pct == 5.23
+    assert pf.flows == {day: 105.0}
+    _, value = pf.day_value_change
+    assert round(value, 2) == -59.5
+    _, ret = pf.day_return
+    assert round(ret, 2) == round(((6240.5 - 105) / 6300 - 1) * 100, 2)   # пополнение не считается доходом
 
 
 def test_ytd_missing_for_last_day_query():
     pf = parse_statement(STATEMENT)
-    assert pf.day_change is None and pf.ytd_pct is None
+    assert pf.day_change is None and pf.ytd_pct is None and pf.day_return is None
 
 
 def test_markets_portfolio_row_under_indices():
@@ -168,11 +180,13 @@ def test_markets_portfolio_row_under_indices():
     )
     assert text.index("S&amp;P 500") < text.index("Мой портфель") < text.index("🪙 Сырьё")
     assert "<code>6 240</code> <i>$</i>" in text
-    assert "За день (24.11): 🔴 <b>-0,94%</b>" in text and "С начала года: 🟢 <b>+5,23%</b>" in text
+    assert "Стоимость за день (24.11): 🔴 <b>-59,50 $</b>" in text
+    assert "Доходность за день: 🔴 <b>-2,61%</b>" in text
+    assert "Доходность с начала года: 🟢 <b>+5,23%</b>" in text
     assert "настройка отчёта" not in text
 
     old = render_markets([("📊", True, []), ("🪙", False, [])], parse_statement(STATEMENT))
-    assert "За день: —" in old and "настройка отчёта IBKR" in old
+    assert "Стоимость за день: —" in old and "Доходность за день: —" in old and "настройка отчёта IBKR" in old
     assert "Мой портфель" not in render_markets([("📊", True, []), ("🪙", False, [])], None)
 
 
@@ -214,3 +228,8 @@ async def test_connect_error_uses_fallback_and_explains(monkeypatch):
     assert "таймаут" in describe_network_error(httpx.ConnectError("[Errno 110] Connection timed out"))
     assert "DNS" in describe_network_error(httpx.ConnectError("[Errno -2] Name or service not known"))
     assert "отклонил" in describe_network_error(httpx.ConnectError("[Errno 111] Connection refused"))
+
+
+def test_day_return_needs_cash_transactions_section():
+    pf = parse_statement(YTD_STATEMENT.replace("CashTransactions", "SomethingElse"))
+    assert pf.day_value_change is not None and pf.day_return is None

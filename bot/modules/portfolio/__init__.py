@@ -38,7 +38,8 @@ IBKR_HELP = (
     "• Разделы: <b>Account Information</b>, <b>Open Positions</b> (вариант <i>Summary</i>), "
     "<b>Cash Report</b> — в каждом «Select All» → Save\n"
     "• Ещё разделы для движения портфеля: <b>Change in NAV</b> (Изменение в NAV) и "
-    "<b>Net Asset Value (NAV) in Base</b> (NAV в базовой валюте)\n"
+    "<b>Net Asset Value (NAV) in Base</b> (NAV в базовой валюте), "
+    "<b>Cash Transactions</b> (Денежные операции — чтобы пополнения не искажали доходность)\n"
     "• Format: <b>XML</b>, Period: <b>Year to Date</b> (С начала года)\n"
     "• Save → запомните <b>Query ID</b> (число).\n\n"
     "<b>2. Токен</b>\n"
@@ -83,16 +84,22 @@ def portfolio_block(pf: Portfolio | Exception | None) -> list[str]:
     if isinstance(pf, Exception):
         return ["💼 <b>Мой портфель</b> — нет данных", ""]
     cur = escape(CUR_SIGN.get(pf.base, pf.base))
-    day = pf.day_change
-    lines = [
-        f"💼 <b>Мой портфель</b>  <code>{num(pf.total, 0)}</code> <i>{cur}</i>",
-        f"За день ({day[0]:%d.%m}): {change(day[1])}" if day else "За день: —",
-        f"С начала года: {change(pf.ytd_pct)}",
+    value = pf.day_value_change
+    ret = pf.day_return
+    lines = [f"💼 <b>Мой портфель</b>  <code>{num(pf.total, 0)}</code> <i>{cur}</i>"]
+    if value:
+        mark = "🟢" if value[1] > 0 else "🔴" if value[1] < 0 else "⚪"
+        lines.append(f"Стоимость за день ({value[0]:%d.%m}): {mark} <b>{money(value[1], cur)}</b>")
+    else:
+        lines.append("Стоимость за день: —")
+    lines += [
+        f"Доходность за день: {change(ret[1])}" if ret else "Доходность за день: —",
+        f"Доходность с начала года: {change(pf.ytd_pct)}",
     ]
     if pf.stale:
         lines.append(f"<i>⏳ IBKR сейчас не отвечает — данные на {pf.as_of:%d.%m}</i>" if pf.as_of
                      else "<i>⏳ IBKR сейчас не отвечает — показаны прошлые данные</i>")
-    elif not day or pf.ytd_pct is None:
+    elif not value or not ret or pf.ytd_pct is None:
         lines.append("<i>⚙️ нужна настройка отчёта IBKR — см. «🏦 Мой портфель IBKR»</i>")
     return lines + [""]
 
