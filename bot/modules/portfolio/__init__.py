@@ -222,6 +222,7 @@ def setup(ctx: AppContext) -> Module:
                 raise
             pf = parse_statement(saved)
             pf.stale = True
+            pf.error = str(exc) if isinstance(exc, IbkrError) else None
             return pf
         if pf.raw:
             await ctx.db.set_kv(key, pf.raw)
@@ -275,7 +276,8 @@ def setup(ctx: AppContext) -> Module:
             return "⚠️ Не удалось получить отчёт IBKR. Попробуйте позже.", markup
         text = render_ibkr(pf)
         if pf.stale:
-            text = STALE_NOTE + "\n\n" + text
+            reason = f"\n<i>Причина: {escape(pf.error)}</i>" if pf.error else ""
+            text = STALE_NOTE + reason + "\n\n" + text
         return text, markup
 
     # ---------- рынки ----------

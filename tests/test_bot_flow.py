@@ -213,6 +213,7 @@ async def test_full_flow(env, monkeypatch):
     monkeypatch.setattr(IbkrClient, "portfolio", broken)
     r = await cb("pf:ibkr:refresh")
     assert "показан последний полученный отчёт" in r.text and "AAPL" in r.text
+    assert "Причина: Нет связи с IBKR (ConnectError)." in r.text
     r = await cb("pf:ibkr:offok")
     assert "Flex Query" in r.text and await db.fetchone("SELECT * FROM ibkr_accounts") is None
     assert await db.get_kv("ibkr_last:1") is None

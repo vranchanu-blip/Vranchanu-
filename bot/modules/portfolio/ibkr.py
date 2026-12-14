@@ -15,12 +15,38 @@ from datetime import date, datetime
 import httpx
 
 SEND_URL = "https://ndcdyn.interactivebrokers.com/AccountManagement/FlexWebService/SendRequest"
+# Второй официальный адрес Flex Web Service — на случай, если основной недоступен с сервера.
+SEND_URL_FALLBACK = "https://gdcdyn.interactivebrokers.com/AccountManagement/FlexWebService/SendRequest"
 USER_AGENT = "PersonalTelegramBot/1.0"
 IN_PROGRESS = {"1019", "1018"}  # отчёт ещё формируется / слишком частые запросы
 
 
 class IbkrError(Exception):
     pass
+
+
+class IbkrConnectError(IbkrError):
+    """Сервер не смог соединиться с IBKR (сеть, а не ошибка отчёта)."""
+
+
+def describe_network_error(exc: Exception) -> str:
+    """Понятная причина сетевой ошибки — без URL, чтобы не показать токен."""
+    detail = str(exc).lower()
+    if isinstance(exc, httpx.TimeoutException) or "timed out" in detail:
+        why = "IBKR не ответил вовремя (таймаут)"
+    elif "name or service not known" in detail or "nodename" in detail or "getaddrinfo" in detail:
+        why = "сервер не нашёл адрес IBKR (DNS)"
+    elif "refused" in detail:
+        why = "IBKR отклонил соединение"
+    elif "unreachable" in detail:
+        why = "сеть до IBKR недоступна"
+    elif "reset" in detail:
+        why = "IBKR оборвал соединение"
+    elif "ssl" in detail or "certificate" in detail:
+        why = "ошибка защищённого соединения (SSL)"
+    else:
+        why = f"ошибка сети ({type(exc).__name__})"
+    return f"Нет связи с IBKR: {why}."
 
 
 def _f(value: str | None) -> float:
@@ -70,6 +96,7 @@ class Portfolio:
     period_twr: float | None = None   # доходность за период отчёта (%, без учёта пополнений)
     raw: str | None = None            # исходный XML — чтобы сохранить последний удачный отчёт
     stale: bool = False               # показан сохранённый отчёт, свежий получить не удалось
+    error: str | None = None          # почему не удалось получить свежий
 
     @property
     def day_change(self) -> tuple[date, float] | None:
@@ -166,7 +193,11 @@ class IbkrClient:
     CACHE_TTL = 15 * 60  # отчёт Flex обновляется раз в день, чаще не дёргаем IBKR
 
     def __init__(self, timeout: float = 60.0):
-        self._http = httpx.AsyncClient(timeout=timeout, follow_redirects=True, headers={"User-Agent": USER_AGENT})
+        # Только IPv4: у сервера нет IPv6, а попытки соединиться по нему дают «то работает, то нет».
+        self._http = httpx.AsyncClient(
+            timeout=timeout, follow_redirects=True, headers={"User-Agent": USER_AGENT},
+            transport=httpx.AsyncHTTPTransport(local_address="0.0.0.0"),
+        )
         self._cache: dict[tuple[str, str], tuple[float, Portfolio]] = {}
 
     async def _get(self, url: str, params: dict) -> httpx.Response:
@@ -177,12 +208,7 @@ class IbkrClient:
                 break
             except httpx.TransportError as exc:  # кратковременный сбой сети — пробуем ещё раз
                 if attempt == 2:
-                    if isinstance(exc, httpx.TimeoutException):
-                        raise IbkrError("IBKR не ответил вовремя. Попробуйте через пару минут.") from exc
-                    raise IbkrError(
-                        f"Нет связи с IBKR ({type(exc).__name__}). По выходным у IBKR бывают техработы — "
-                        "попробуйте позже."
-                    ) from exc
+                    raise IbkrConnectError(describe_network_error(exc)) from exc
                 await asyncio.sleep(5 * (attempt + 1))
         if resp.status_code >= 400:
             raise IbkrError(f"IBKR ответил ошибкой HTTP {resp.status_code}.")
@@ -203,7 +229,11 @@ class IbkrClient:
         self._cache.pop((token, query_id), None)
 
     async def _fetch(self, token: str, query_id: str) -> str:
-        resp = await self._get(SEND_URL, {"t": token, "q": query_id, "v": "3"})
+        params = {"t": token, "q": query_id, "v": "3"}
+        try:
+            resp = await self._get(SEND_URL, params)
+        except IbkrConnectError:
+            resp = await self._get(SEND_URL_FALLBACK, params)
         _, fields = _status(resp.text)
         if fields.get("Status") != "Success":
             raise IbkrError(f"IBKR: {fields.get('ErrorMessage') or 'запрос отклонён'} (код {fields.get('ErrorCode', '?')})")

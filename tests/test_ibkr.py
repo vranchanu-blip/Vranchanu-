@@ -182,3 +182,35 @@ def test_stale_row_in_markets():
     pf.stale = True
     text = render_markets([("📊", True, []), ("🪙", False, [])], pf)
     assert "IBKR сейчас не отвечает — данные на 24.11" in text and "настройка отчёта" not in text
+
+
+async def test_connect_error_uses_fallback_and_explains(monkeypatch):
+    import bot.modules.portfolio.ibkr as mod
+    from bot.modules.portfolio.ibkr import describe_network_error
+
+    async def no_sleep(_):
+        pass
+
+    monkeypatch.setattr(mod.asyncio, "sleep", no_sleep)
+    hosts = []
+
+    def handler(request):
+        hosts.append(request.url.host)
+        if request.url.host == "ndcdyn.interactivebrokers.com":
+            raise httpx.ConnectError("[Errno 110] Connection timed out")
+        if "SendRequest" in request.url.path:
+            return httpx.Response(200, text="<FlexStatementResponse><Status>Success</Status>"
+                                            "<ReferenceCode>5</ReferenceCode>"
+                                            "<Url>https://gdcdyn.interactivebrokers.com/GetStatement</Url>"
+                                            "</FlexStatementResponse>")
+        return httpx.Response(200, text=STATEMENT)
+
+    c = make_client(handler)
+    pf = await c.portfolio("tok", "1")
+    assert len(pf.positions) == 2
+    assert hosts.count("ndcdyn.interactivebrokers.com") == 3 and "gdcdyn.interactivebrokers.com" in hosts
+    await c.close()
+
+    assert "таймаут" in describe_network_error(httpx.ConnectError("[Errno 110] Connection timed out"))
+    assert "DNS" in describe_network_error(httpx.ConnectError("[Errno -2] Name or service not known"))
+    assert "отклонил" in describe_network_error(httpx.ConnectError("[Errno 111] Connection refused"))
