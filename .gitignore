@@ -1,0 +1,4 @@
+engine-hours-widget/build/
+*.xlsx
+*.xlsm
+ServiceJobs.txt
