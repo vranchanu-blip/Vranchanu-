@@ -25,6 +25,7 @@ from bot.core.registry import AppContext, Module
 from bot.core.usertz import user_zone
 from bot.db import utcnow
 from bot.modules.portfolio.ibkr import IbkrClient, IbkrError, Portfolio, parse_statement
+from bot.modules.portfolio.alerts import setup_alerts
 from bot.modules.portfolio.chart import ensure_installed as ensure_charts, render as render_chart
 from bot.modules.portfolio.history import PERIODS, load_levels, period_start, relative, save_history
 from bot.modules.portfolio.market import GROUPS, Instrument, MarketClient, Quote
@@ -220,6 +221,7 @@ def setup(ctx: AppContext) -> Module:
     ibkr = IbkrClient()
     ctx.shutdown += [market.close, ibkr.close]
     ctx.background.append(ensure_charts)  # поставить библиотеку графиков заранее, в фоне
+    setup_alerts(router, ctx, market)
 
     markets_kb = kb(
         [Btn(text="🔄 Обновить", callback_data="pf:refresh")],
