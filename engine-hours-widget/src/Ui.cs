@@ -71,7 +71,7 @@ class Glass : Form {
 }
 static class Art {
   public static readonly CultureInfo En = CultureInfo.InvariantCulture;
-  public static readonly Color Green = Color.FromArgb(95, 227, 154), Amber = Color.FromArgb(255, 210, 94), Red = Color.FromArgb(255, 60, 50), Soft = Color.FromArgb(188, 203, 224), RedText = Color.FromArgb(255, 142, 132);
+  public static readonly Color Green = Color.FromArgb(95, 227, 154), Amber = Color.FromArgb(255, 210, 94), Red = Color.FromArgb(255, 60, 50), Soft = Color.FromArgb(206, 218, 236), RedText = Color.FromArgb(255, 142, 132);
   static readonly string Fam = new[] { "Segoe UI", "Inter" }.FirstOrDefault(n => FontFamily.Families.Any(f => f.Name == n)), Semi = new[] { "Segoe UI Semibold", "Inter" }.FirstOrDefault(n => FontFamily.Families.Any(f => f.Name == n));
   public static Font Font(float px, bool bold) { return new Font(bold ? Semi ?? "Arial" : Fam ?? "Arial", px, bold && Semi != "Segoe UI Semibold" ? FontStyle.Bold : FontStyle.Regular, GraphicsUnit.Pixel); }
   static readonly StringFormat Fmt = new StringFormat(StringFormat.GenericTypographic) { FormatFlags = StringFormat.GenericTypographic.FormatFlags | StringFormatFlags.MeasureTrailingSpaces };
@@ -185,17 +185,17 @@ static class Art {
   public static float TileText(Graphics g, List<Engine> en, Book b, float fs) { return en.Count == 0 ? 0 : en.SelectMany(e => Caption(e, b)).Max(q => Wide(g, q.S, fs, q.B)); }
   public static void Tile(Graphics g, Engine e, Book bk, RectangleF t, float fs, float glow, bool dim, float wave = 0, float time = 0, float ring = 0) {
     float T = t.Width, rad = T * .15f; var k = e.Known; int lv = k.Count == 0 ? 1 : Reader.Level(k[0]) == 2 ? 2 : Reader.Group(e).Max(s => Reader.Level(s)); bool red = lv == 2;
-    Color c1 = red ? Color.FromArgb(170, 255, 74, 60) : lv == 1 ? Color.FromArgb(215, 255, 216, 64) : Color.FromArgb(165, 44, 224, 126), c2 = red ? Color.FromArgb(228, 212, 14, 14) : lv == 1 ? Color.FromArgb(228, 255, 186, 16) : Color.FromArgb(220, 6, 150, 84);
-    Color body = red ? Color.FromArgb(190, 10, 14) : lv == 1 ? Color.FromArgb(255, 178, 0) : Color.FromArgb(10, 66, 88), deep = red ? Color.FromArgb(96, 0, 0) : lv == 1 ? Color.FromArgb(188, 104, 0) : Color.FromArgb(0, 40, 52); double ba = red ? .72 : lv == 1 ? .84 : .46; if (dim) { body = red ? Color.FromArgb(70, 12, 24) : Color.FromArgb(19, 33, 62); deep = Color.FromArgb(2, 6, 18); ba = .84; }
+    Color c1 = red ? Color.FromArgb(170, 255, 74, 60) : lv == 1 ? Color.FromArgb(240, 236, 166, 16) : Color.FromArgb(225, 22, 138, 84), c2 = red ? Color.FromArgb(228, 212, 14, 14) : lv == 1 ? Color.FromArgb(245, 200, 118, 0) : Color.FromArgb(240, 4, 98, 58);
+    Color body = red ? Color.FromArgb(190, 10, 14) : lv == 1 ? Color.FromArgb(212, 134, 0) : Color.FromArgb(10, 66, 88), deep = red ? Color.FromArgb(96, 0, 0) : lv == 1 ? Color.FromArgb(188, 104, 0) : Color.FromArgb(0, 40, 52); double ba = red ? .72 : lv == 1 ? .84 : .46; if (dim) { body = red ? Color.FromArgb(70, 12, 24) : Color.FromArgb(19, 33, 62); deep = Color.FromArgb(2, 6, 18); ba = .84; }
     if (red) Soft_(g, t, rad, T * .17, 0, 0, Color.FromArgb(255, 45, 35), .55 + .45 * Math.Round(glow * 9) / 9); else Soft_(g, t, rad, T * .1, T * .012, T * .035, Color.FromArgb(5, 14, 38), .5);
     using (var p = Round(t, rad * 2)) using (var b = new SolidBrush(Color.FromArgb((int)(ba * 255), body))) g.FillPath(b, p);
     // liquid lives in the clear part above the text strip, so its level is always in sight
-    float strip = 3 * fs * 1.36f + fs * .75f, y1 = t.Bottom - strip, room = y1 - t.Y - T * .03f; double part = k.Count == 0 ? 0 : red ? 1 : Math.Max(.07, Math.Min(1, k[0].Left.Value / k[0].Interval)); float amp = wave * T * .62f; float lvl = y1 - (float)part * room; if (wave > 0) lvl = Math.Max(lvl, t.Y + T * .03f + amp * 1.3f);
+    float strip = Rows * fs * 1.36f + fs * .75f, y1 = t.Bottom - strip, room = y1 - t.Y - T * .03f; double part = k.Count == 0 ? 0 : red ? 1 : Math.Max(.07, Math.Min(1, k[0].Left.Value / k[0].Interval)); float amp = wave * T * .62f; float lvl = y1 - (float)part * room; if (wave > 0) lvl = Math.Max(lvl, t.Y + T * .03f + amp * 1.3f);
     using (var clip = Round(t, rad * 2)) { var old = g.Clip; g.SetClip(clip, CombineMode.Intersect);
       if (k.Count > 0 && !dim) { Func<float, int, float> at = (x, w) => { if (amp <= 0) return lvl; double u = (x - t.X) / T * 2 - 1; int dir = w == 0 ? -1 : 1; return lvl + amp * (float)(Math.Sin(u * 4.4 + dir * time * 4.4 + (w == 0 ? 2.1 : 0)) * .72 + Math.Sin(u * 7.3 - dir * time * 3.1) * .28) - (w == 0 ? T * .022f : 0); };
         bool full = part >= .97 && wave <= 0; for (int w = full ? 1 : 0; w < 2; w++) { var pt = Enumerable.Range(0, 49).Select(i => { float x = t.X - 1 + (T + 2) * i / 48f; return new PointF(x, full ? t.Y - 1 : at(x, w) - (w == 0 && amp <= 0 ? T * .012f : 0)); }).ToList(); var top = pt.ToArray(); pt.Add(new PointF(t.Right + 1, t.Bottom + 1)); pt.Add(new PointF(t.X - 1, t.Bottom + 1));
           Color a1 = w == 0 ? Color.FromArgb(150, Mix(c1, Color.White, .45f)) : c1, a2 = w == 0 ? Color.FromArgb(40, c2) : c2; using (var b = new LinearGradientBrush(new RectangleF(0, t.Y - 2, 10, T + 4), a1, a2, 90f)) g.FillPolygon(b, pt.ToArray());
-          if (w == 1 && !full) using (var n = new Pen(Color.FromArgb(150, 255, 255, 255), T * .009f) { LineJoin = LineJoin.Round }) g.DrawLines(n, top); } }
+          if (w == 1 && !full) using (var n = new Pen(Color.FromArgb(95, 255, 255, 255), T * .007f) { LineJoin = LineJoin.Round }) g.DrawLines(n, top); } }
       if (!dim) using (var b = new SolidBrush(Color.FromArgb(200, 17, 30, 56))) g.FillRectangle(b, t.X - 1, y1, T + 2, strip + 2); if (!dim) using (var n = new Pen(Color.FromArgb(105, 255, 255, 255), Math.Max(1, T * .006f))) g.DrawLine(n, t.X, y1, t.Right, y1);
       g.Clip = old; old.Dispose(); }
     // thick bevelled glass: lamp at the upper left, shade at the lower right, sheen over the top
@@ -206,27 +206,28 @@ static class Art {
       if (q > -T * .013) lit = Math.Max(lit, .80 - .25 * Math.Max(0, -dot)); lit = Math.Min(.95, lit); dark = Math.Min(.85, dark) * (1 - lit); return new[] { (lit + deep.R / 255.0 * dark) * cov, (lit + deep.G / 255.0 * dark) * cov, (lit + deep.B / 255.0 * dark) * cov, (lit + dark) * cov }; });
     if (ring > 0) { float o = T * .032f; var q = RectangleF.Inflate(t, o, o); var pts = Rim(q, rad + o); int n0 = (int)(Math.Min(1, ring) * (pts.Count - 1)); if (n0 >= 3) { var a = pts.Take(n0 + 1).ToArray(); using (var n = new Pen(Color.FromArgb(95, 90, 185, 255), T * .05f) { LineJoin = LineJoin.Round }) g.DrawLines(n, a); using (var n = new Pen(Color.FromArgb(22, 112, 245), T * .023f) { LineJoin = LineJoin.Round, StartCap = LineCap.Round, EndCap = LineCap.Round }) g.DrawLines(n, a); } }
     // engine, hours, text
-    float cx = t.X + T / 2, nf = T * .155f, iw = T * .165f, tw = Wide(g, e.No > 9 ? "88" : "8", nf, true), all = iw + T * .035f + tw, hy = t.Y + T * .135f; Icon(g, cx - all / 2 + iw / 2 + T * .006f, hy + T * .01f, iw, Color.FromArgb(150, 0, 10, 40), 3.1f); Icon(g, cx - all / 2 + iw / 2, hy, iw, Color.White, 2.4f); Text(g, e.No.ToString(), nf, true, Color.White, cx + all / 2 - tw / 2, hy, .5f, true);
-    string s1 = k.Count == 0 ? "-" : N(Math.Abs(k[0].Left.Value)), like = new string('8', Math.Max(3, s1.Length)); float mid0 = t.Y + T * .225f, bar = dim ? T * .075f : 0, y2 = y1 - bar * 1.1f, word = red ? T * .115f : 0, mid = (mid0 + y2 - word) / 2, px = Math.Min((y2 - word - mid0) * (dim ? 1.18f : red ? 1.12f : 1.02f), T * .34f); while (Wide(g, like, px, true) + T * .015f + Wide(g, "h", px * .42f, true) > T * .86f) px *= .97f;
-    float w1 = Wide(g, s1, px, true) + T * .015f + Wide(g, "h", px * .42f, true); var ink = !dim ? Color.White : red ? Color.FromArgb(255, 120, 108) : lv == 1 ? Amber : Color.FromArgb(112, 240, 170); w1 = Wide(g, s1, px, true) + T * .015f + Wide(g, "h", px * .42f, true); Text(g, s1, px, true, ink, cx - w1 / 2, mid, 0, true); if (k.Count > 0) Text(g, "h", px * .42f, true, ink, cx + w1 / 2, mid + px * .2f, 1, true); if (red) Text(g, "overdue", T * .098f, true, Color.White, cx, y2 - T * .066f, .5f, true);
-    if (dim) { // level gauge; after a click it runs up from zero and a soft light passes along it
+    float cx = t.X + T / 2, nf = T * (red ? .165f : .205f), iw = T * .15f, tw = Wide(g, e.No > 9 ? "88" : "8", nf, true), all = iw + T * .035f + tw, hy = t.Y + T * .14f; var top_ = Color.White; Icon(g, cx - all / 2 + iw / 2 + T * .006f, hy + T * .01f, iw, Color.FromArgb(150, 0, 10, 40), 3.1f); Icon(g, cx - all / 2 + iw / 2, hy, iw, top_, 2.4f); Text(g, e.No.ToString(), nf, true, top_, cx + all / 2 - tw / 2, hy, .5f, true);
+    string s1 = k.Count == 0 ? "-" : N(Math.Abs(k[0].Left.Value)), like = new string('8', Math.Max(3, s1.Length)); float mid0 = t.Y + T * (red ? .225f : .245f), bar = dim && !red ? T * .075f : 0, y2 = y1 - bar * 1.1f, word = red ? T * .115f : 0, mid = (mid0 + y2 - word) / 2, px = Math.Min((y2 - word - mid0) * (red ? 1.12f : dim ? 1.1f : 1.02f), T * .34f); while (Wide(g, like, px, true) + T * .015f + Wide(g, "h", px * .42f, true) > T * .86f) px *= .97f;
+    float w1 = Wide(g, s1, px, true) + T * .015f + Wide(g, "h", px * .42f, true); var ink = !dim ? top_ : red ? Color.White : lv == 1 ? Amber : Color.FromArgb(112, 240, 170); w1 = Wide(g, s1, px, true) + T * .015f + Wide(g, "h", px * .42f, true); Text(g, s1, px, true, ink, cx - w1 / 2, mid, 0, true); if (k.Count > 0) Text(g, "h", px * .42f, true, ink, cx + w1 / 2, mid + px * .2f, 1, true); if (red) Text(g, "overdue", T * .098f, true, Color.White, cx, y2 - T * .066f, .5f, true);
+    if (dim && !red) { // level gauge; after a click it runs up from zero and a soft light passes along it once
       var tube = new RectangleF(t.X + T * .09f, y1 - bar * .72f, T * .82f, bar); using (var p = Round(tube, bar)) { using (var b = new SolidBrush(Color.FromArgb(150, 0, 6, 20))) g.FillPath(b, p); using (var n = new Pen(Color.FromArgb(90, 255, 255, 255), Math.Max(1, T * .005f))) g.DrawPath(n, p); }
-      float run = wave > 0 ? Math.Max(.02f, 1 - (float)Math.Pow(1 - Math.Min(1, time / .9f), 3)) : 1, len = Math.Max(bar * .8f, (tube.Width - T * .012f) * (float)part * run); var fill = new RectangleF(tube.X + T * .006f, tube.Y + T * .006f, len, bar - T * .012f);
+      float run = wave > 0 ? Math.Max(.02f, 1 - (float)Math.Pow(1 - Math.Min(1, time / .35f), 3)) : 1, len = Math.Max(bar * .8f, (tube.Width - T * .012f) * (float)part * run); var fill = new RectangleF(tube.X + T * .006f, tube.Y + T * .006f, len, bar - T * .012f);
       if (k.Count > 0) using (var p = Round(fill, fill.Height)) { using (var b = new LinearGradientBrush(new RectangleF(fill.X, fill.Y - 1, 10, fill.Height + 2), Mix(ink, Color.White, .35f), Mix(ink, Color.Black, .22f), 90f)) g.FillPath(b, p);
-        if (wave > 0) { var old = g.Clip; g.SetClip(p, CombineMode.Intersect); float lx2 = tube.X + tube.Width * (float)((time * .42) % 1.3 - .15); Halo(g, lx2, fill.Y + fill.Height / 2, bar * 1.6f, Color.White, 170, 120, 50, 0); g.Clip = old; old.Dispose(); } } }
+        if (wave > 0) { var old = g.Clip; g.SetClip(p, CombineMode.Intersect); float lx2 = tube.X + tube.Width * (float)(time * .9 - .15); Halo(g, lx2, fill.Y + fill.Height / 2, bar * 1.6f, Color.White, 170, 120, 50, 0); g.Clip = old; old.Dispose(); } } }
     var ln = Caption(e, bk); for (int i = 0; i < ln.Count && i < 3; i++) { float fz = fs; while (Wide(g, ln[i].S, fz, true) > T * .95f) fz *= .97f; Text(g, ln[i].S, fz, true, ln[i].C, cx, y1 + fs * (dim ? .42f : .3f) + (i + .5f) * fs * 1.36f, .5f); }
   }
   static List<PointF> Rim(RectangleF q, float rad) { // clockwise from the top middle
     var o = new List<PointF>(); Action<float, float, float, float> line = (ax, ay, bx, by) => { for (int i = 0; i < 12; i++) o.Add(new PointF(ax + (bx - ax) * i / 12f, ay + (by - ay) * i / 12f)); }; Action<float, float, int> arc = (ax, ay, a0) => { for (int i = 0; i < 8; i++) { double a = (a0 + i * 11.25) * Math.PI / 180; o.Add(new PointF(ax + rad * (float)Math.Cos(a), ay + rad * (float)Math.Sin(a))); } };
     float m = q.X + q.Width / 2; line(m, q.Y, q.Right - rad, q.Y); arc(q.Right - rad, q.Y + rad, -90); line(q.Right, q.Y + rad, q.Right, q.Bottom - rad); arc(q.Right - rad, q.Bottom - rad, 0); line(q.Right - rad, q.Bottom, q.X + rad, q.Bottom); arc(q.X + rad, q.Bottom - rad, 90); line(q.X, q.Bottom - rad, q.X, q.Y + rad); arc(q.X + rad, q.Y + rad, 180); line(q.X + rad, q.Y, m, q.Y); o.Add(new PointF(m, q.Y)); return o; }
   public class Line { public string S; public Color C; public bool B; }
+  public static int Rows = 3;
   public static List<Line> Caption(Engine e, Book b) {
     var o = new List<Line>(); var k = e.Known; if (k.Count > 0) { var q = Reader.Group(e); o.Add(new Line { S = string.Join(" + ", q.Select(s => s.Interval.ToString()).ToArray()) + (q.Count == 1 ? " h service" : " h"), C = Color.White, B = true }); }
     int? u = Used(e, b); o.Add(new Line { S = "HX " + (u == null ? "no date" : u < 0 ? "check date" : u + (u == 1 ? " day" : " days")), C = Color.White, B = true });
     // Always three lines, so every plate is the same: what comes next, amber when it is already close (e.g. parts to order).
-    if (k.Count > 0) { var q = Reader.Group(e); var x = k.FirstOrDefault(s => !q.Contains(s) && Reader.Level(s) > 0) ?? k.FirstOrDefault(s => !q.Contains(s)); if (x != null) o.Add(new Line { S = x.Interval + " h " + (x.Left < 0 ? "overdue" : "in " + Math.Max(1, Math.Round(x.Left.Value / 24)) + " d"), C = x.Left < 0 ? RedText : Reader.Level(x) > 0 ? Amber : Soft, B = true }); }
+    if (k.Count > 0) { var q = Reader.Group(e); var x = k.FirstOrDefault(s => !q.Contains(s) && Reader.Level(s) > 0) ?? k.FirstOrDefault(s => !q.Contains(s)); if (x != null) o.Add(new Line { S = "next " + x.Interval + " h: " + (x.Left < 0 ? "overdue" : Math.Max(1, Math.Round(x.Left.Value / 24)) + " d"), C = x.Left < 0 ? RedText : Reader.Level(x) > 0 ? Amber : Soft, B = true }); }
     else o.Insert(0, new Line { S = "no data", C = Amber, B = true });
-    while (o.Count < 3) o.Add(new Line { S = "-", C = Soft, B = true });
+    while (o.Count < 3) o.Add(new Line { S = "-", C = Soft, B = true }); if (o.Count > Rows) o.RemoveRange(Rows, o.Count - Rows);
     return o;
   }
   public static int? Used(Engine e, Book b) { return e.HxDate == null || b.Date == null ? (int?)null : (b.Date.Value - e.HxDate.Value).Days; }
@@ -251,7 +252,7 @@ class Scene {
       for (int r = 0; r * cols < en.Count; r++) {
         var row = en.Skip(r * cols).Take(cols).ToList(); bool big = row.Any(Art.Over); float h = big ? d * 1.5f : d, x = m / 2, low = 0; if (big) y += d * .1f;
         for (int c = 0; c < row.Count; c++) {
-          float dd = Art.Over(row[c]) ? d * 1.5f : d, cx = x + cw[c] / 2; var ln = Art.Caption(row[c], b); float w = text + fs * 1.2f, ph = 3 * fs * 1.36f + fs * .5f;
+          float dd = Art.Over(row[c]) ? d * 1.5f : d, cx = x + cw[c] / 2; var ln = Art.Caption(row[c], b); float w = text + fs * 1.2f, ph = Art.Rows * fs * 1.36f + fs * .5f;
           Spots.Add(new Spot { E = row[c], X = cx, Y = y + h - dd / 2, D = dd, Lines = ln, Cap = new RectangleF(cx - w / 2, y + h + d * .14f, w, ph) }); low = Math.Max(low, Spots[Spots.Count - 1].Cap.Bottom); x += cw[c];
         }
         y = low + d * .14f;
@@ -263,7 +264,7 @@ class Scene {
   }
   void Squares(List<Engine> en, int cols, ref float y, ref float W) {
     using (var bm = new Bitmap(1, 1)) using (var g = Graphics.FromImage(bm)) {
-      float T = Math.Max(Art.TileText(g, en, book, fs) + fs * 1.5f, fs * 10.6f), gap = fs * 1.05f, pad = T * .1f; const float Big = 1.5f; if (en.Count == 0) { W = fs * 28; y = pad; return; }
+      float T = Math.Max(Art.TileText(g, en, book, fs) + fs * 1.5f, fs * (Art.Rows < 3 ? 8.4f : 10.6f)), gap = fs * 1.05f, pad = T * .1f; const float Big = 1.5f; if (en.Count == 0) { W = fs * 28; y = pad; return; }
       var cw = Enumerable.Range(0, cols).Select(c => en.Where((e, i) => i % cols == c).Any(Art.Over) ? T * Big + T * .1f : T).ToArray(); W = cw.Sum() + gap * (cols - 1) + pad * 2; if (en.Any(Art.Over)) { W += T * .14f; } y = pad;
       for (int r = 0; r * cols < en.Count; r++) { var row = en.Skip(r * cols).Take(cols).ToList(); bool big = row.Any(Art.Over); float h = big ? T * Big : T, x = (W - cw.Sum() - gap * (cols - 1)) / 2; if (big) y += T * .08f;
         for (int c = 0; c < row.Count; c++) { float t = Art.Over(row[c]) ? T * Big : T; var q = new RectangleF(x + (cw[c] - t) / 2, y + h - t, t, t); Spots.Add(new Spot { E = row[c], X = q.X + t / 2, Y = q.Y + t / 2, D = t, Cap = q, F = t / T * fs }); x += cw[c] + gap; }
@@ -271,10 +272,11 @@ class Scene {
     }
   }
   public bool OnNote(Point p) { return note != null && noteBox.Contains(p); }
+  public const float Rest = 2.2f; public static bool Settled(float t) { return t >= Rest; }
   /// The chosen ball on top of the rest: grow 0..1, seconds since the click.
   public Bitmap Chosen(Bitmap rest, Spot s, float grow, float t) {
-    var bmp = new Bitmap(Size.Width, Size.Height, PixelFormat.Format32bppPArgb); float e = grow * grow * (3 - 2 * grow), calm = .016f + .05f * (float)Math.Exp(-t * 1.1);
-    using (var g = Graphics.FromImage(bmp)) { Art.Setup(g); g.Clear(Color.Transparent); g.DrawImage(rest, new Rectangle(0, 0, rest.Width, rest.Height), 0, 0, rest.Width, rest.Height, GraphicsUnit.Pixel); float sweep = Math.Min(e, Math.Max(0.001f, 1 - (float)Math.Pow(1 - Math.Min(1, t / .75), 3))), gl = .65f + .35f * (float)Math.Sin(t * 2.6); if (square) { float q = 1 + .05f * e; Art.Tile(g, s.E, book, new RectangleF(s.X - s.D * q / 2, s.Y - s.D * q / 2, s.D * q, s.D * q), s.F * q, gl, dark, Math.Max(.001f, calm * e), t, sweep); } else Art.Ball(g, s.E, s.X, s.Y, s.D * (1 + .12f * e), .65f + .35f * (float)Math.Sin(t * 2.6), Math.Max(.001f, calm * e), t, Math.Min(e, Math.Max(0.001f, 1 - (float)Math.Pow(1 - Math.Min(1, t / .75), 3)))); } return bmp;
+    var bmp = new Bitmap(Size.Width, Size.Height, PixelFormat.Format32bppPArgb); float e = grow, calm = Settled(t) ? 0 : .06f * (float)Math.Exp(-t * 1.9) * Math.Min(1, (Rest - t) / .4f);
+    using (var g = Graphics.FromImage(bmp)) { Art.Setup(g); g.Clear(Color.Transparent); g.DrawImage(rest, new Rectangle(0, 0, rest.Width, rest.Height), 0, 0, rest.Width, rest.Height, GraphicsUnit.Pixel); float sweep = e, gl = 1; if (square) { float q = 1 + .05f * e; Art.Tile(g, s.E, book, new RectangleF(s.X - s.D * q / 2, s.Y - s.D * q / 2, s.D * q, s.D * q), s.F * q, gl, dark, calm * e, t, sweep); } else Art.Ball(g, s.E, s.X, s.Y, s.D * (1 + .12f * e), gl, calm * e, t, sweep); } return bmp;
   }
   public Bitmap Render(float glow, Spot skip = null) {
     var bmp = new Bitmap(Size.Width, Size.Height, PixelFormat.Format32bppPArgb);

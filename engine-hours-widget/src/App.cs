@@ -38,30 +38,35 @@ class Main_ : Glass {
     tray = new NotifyIcon { Icon = Icon, Text = "Engine Hours", ContextMenuStrip = menu, Visible = true }; tray.DoubleClick += (s, e) => { Visible = true; Layout_(); };
     var poll = new System.Windows.Forms.Timer { Interval = Cfg.Int("pollsec", 60) * 1000 }; poll.Tick += (s, e) => LoadData(); poll.Start();
     var top = new System.Windows.Forms.Timer { Interval = 400 }; top.Tick += (s, e) => { if (!modal && !menu.Visible && grab == null) Level_(); }; top.Start();
-    anim.Tick += (s, e) => { try { Animate(); } catch (Exception x) { Cfg.Log(x); anim.Stop(); pick = 0; Drop(); try { Live(null); } catch { } } }; pulse.Tick += (s, e) => { int n = Frames; if (n < 2 || !Visible) return; step = (step + 1) % (2 * n - 2); Frame(step < n ? step : 2 * n - 2 - step); };
+    anim.Tick += (s, e) => { try { Animate(); } catch (Exception x) { Cfg.Log(x); anim.Stop(); pick = 0; Drop(); try { Live(null); } catch { } } }; pulse.Tick += (s, e) => { int n = Frames; if (n < 2 || !Visible) return; step = (step + 1) % (2 * n - 2); Frame(step < n ? step : 2 * n - 2 - step); if (step == n - 1 && --beats <= 0) pulse.Stop(); };
     EventHandler disp = (s, e) => { try { BeginInvoke((Action)(() => { card.Shut(); Layout_(); })); } catch { } }; SystemEvents.DisplaySettingsChanged += disp; Load += (s, e) => Layout_();
     Shown += (s, e) => { FixRun(); LoadData(); if (Cfg.Get("path") == "") OpenSettings(); }; FormClosed += (s, e) => { SystemEvents.DisplaySettingsChanged -= disp; tray.Visible = false; tray.Dispose(); };
   }
   // --- click animation
-  readonly System.Windows.Forms.Timer anim = new System.Windows.Forms.Timer { Interval = 33 }; readonly System.Diagnostics.Stopwatch clock = new System.Diagnostics.Stopwatch(); Bitmap rest; int pick; float grow; double last;
-  void Choose(int no) { pick = no; grow = 0; last = 0; Drop(); clock.Reset(); clock.Start(); pulse.Stop(); anim.Start(); }
+  readonly System.Windows.Forms.Timer anim = new System.Windows.Forms.Timer { Interval = 15 }; readonly System.Diagnostics.Stopwatch clock = new System.Diagnostics.Stopwatch(); Bitmap rest; int pick; float grow; double last; bool still;
+  void Choose(int no) { pick = no; grow = 0; last = 0; still = false; Drop(); clock.Reset(); clock.Start(); pulse.Stop(); anim.Start(); }
+  // The red light beats three times when a service has just become overdue (or at start), then stays on.
+  int beats; HashSet<int> late = new HashSet<int>();
+  void Glow() { int n = Frames; if (n < 2) { pulse.Stop(); return; } if (beats > 0) pulse.Start(); else { pulse.Stop(); step = n - 1; Frame(step); } }
   void Drop() { if (rest != null) { rest.Dispose(); rest = null; } }
   void Animate() {
     var s = scene == null || pick == 0 ? null : scene.Spots.FirstOrDefault(q => q.E.No == pick); double now = clock.Elapsed.TotalSeconds; float dt = (float)Math.Min(.1, now - last); last = now; bool on = card.No == pick;
-    grow = Math.Max(0, Math.Min(1, grow + (on ? dt / .3f : -dt / .22f))); if (s == null || !Visible || (!on && grow <= 0)) { anim.Stop(); pick = 0; Drop(); Live(null); if (Frames > 1) pulse.Start(); return; }
+    if (on && still && rest != null) return; // at rest: nothing to redraw until the card closes
+    // Moves fast first, then settles (about 0.2 s), and turns back from where it is.
+    float goal = on ? 1 : 0; grow += (goal - grow) * (1 - (float)Math.Exp(-dt / (on ? .055f : .042f))); if (Math.Abs(goal - grow) < .012f) grow = goal; still = on && grow >= 1 && Scene.Settled((float)now); if (s == null || !Visible || (!on && grow <= 0)) { anim.Stop(); pick = 0; Drop(); Live(null); Glow(); return; }
     if (rest == null) rest = scene.Render(1, s); Live(scene.Chosen(rest, s, grow, (float)now));
   }
   /// The chosen monitor; the right-hand one the first time; the main one while the chosen is switched off.
   Screen Mon() { string n = Cfg.Get("screen"); return Screen.AllScreens.FirstOrDefault(s => s.DeviceName == n) ?? (n == "" ? Screen.AllScreens.OrderByDescending(s => s.Bounds.Left).First() : Screen.PrimaryScreen); }
-  float Dia() { string z = Cfg.Get("size", "medium"); return S * (z == "small" ? 66 : z == "medium" ? 82 : z == "xl" ? 224 : 160); }
-  float Cap() { string z = Cfg.Get("size", "medium"); return S * (z == "small" ? 14 : z == "medium" ? 15.5f : z == "xl" ? 28 : 20.5f); }
+  float Dia() { string z = Cfg.Get("size", "medium"); return S * (z == "mini" ? 42 : z == "xs" ? 54 : z == "small" ? 66 : z == "medium" ? 82 : z == "xl" ? 224 : 160); }
+  float Cap() { string z = Cfg.Get("size", "medium"); return S * (z == "mini" ? 11 : z == "xs" ? 11.5f : z == "small" ? 14 : z == "medium" ? 15.5f : z == "xl" ? 28 : 20.5f); }
   string Notice() {
     if (book == null) return Cfg.Get("path") == "" ? "Click here to choose the folder with your Excel files" : err ?? "Reading the files...";
     if (err != null) return err + ". Showing the last data read"; if (warn != null) return warn; if (book.Date == null) return "No date found in the file"; int a = (DateTime.Today - book.Date.Value).Days; return a > 2 ? "Data is " + a + " days old. Real hours left may be lower" : null;
   }
   void Layout_() {
-    var a = Mon().WorkingArea; string ly = Cfg.Get("layout", "row"); scene = new Scene(book, Notice(), ly, Dia(), Cap(), a.Size, Cfg.Get("style", "color"));
-    var at = Scene.Place(a, scene.Size, Cfg.Dbl("fx", ly == "row" ? .5 : 1), Cfg.Dbl("fy", 0)); var fr = new List<Bitmap>(); if (scene.Pulse) for (int i = 0; i < 10; i++) fr.Add(scene.Render(i / 9f)); else fr.Add(scene.Render(1)); step = 0; Show(fr, at); Drop(); if (fr.Count > 1 && !anim.Enabled) pulse.Start(); else pulse.Stop();
+    var a = Mon().WorkingArea; string ly = Cfg.Get("layout", "row"); Art.Rows = Cfg.Get("size") == "mini" ? 2 : 3; scene = new Scene(book, Notice(), ly, Dia(), Cap(), a.Size, Cfg.Get("style", "color"));
+    var at = Scene.Place(a, scene.Size, Cfg.Dbl("fx", ly == "row" ? .5 : 1), Cfg.Dbl("fy", 0)); var fr = new List<Bitmap>(); if (scene.Pulse) for (int i = 0; i < 10; i++) fr.Add(scene.Render(i / 9f)); else fr.Add(scene.Render(1)); var now = new HashSet<int>(scene.Spots.Where(q => Art.Over(q.E)).Select(q => q.E.No)); if (now.Any(q => !late.Contains(q))) beats = 3; late = now; step = fr.Count - 1; Show(fr, at); Frame(step); Drop(); still = false; if (anim.Enabled) pulse.Stop(); else Glow();
     if (card.No > 0) { var s = scene.Spots.FirstOrDefault(q => q.E.No == card.No); if (s != null) OpenCard(s); }
   }
   void OpenCard(Scene.Spot s) {
@@ -96,8 +101,8 @@ class Main_ : Glass {
       add(new Label { Text = "Main folder with the year folders (choose it only once)" }, 20, 18, 580, 28); var path = new TextBox { Text = Cfg.Get("path") }; add(path, 20, 48, 580, 32);
       var b1 = new Button { Text = "Choose folder..." }; add(b1, 20, 90, 180, 40);
       b1.Click += (s, e) => { using (var d = new FolderBrowserDialog { SelectedPath = Directory.Exists(path.Text) ? path.Text : "", Description = "Choose the main folder. Year and month folders inside it are found by themselves." }) if (d.ShowDialog(f) == DialogResult.OK) path.Text = d.SelectedPath; };
-      string[] yk = { "color", "dark", "ball" }, sk = { "small", "medium", "large", "xl" }, lk = { "row", "column", "block" }; Func<string, string[], string[], string, int, ComboBox> pick = (t, keys, names, now, y) => { add(new Label { Text = t }, 20, y + 4, 160, 28); var c = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList }; c.Items.AddRange(names); c.SelectedIndex = Math.Max(0, Array.IndexOf(keys, now)); add(c, 210, y, 240, 32); return c; };
-      var sty = pick("Style", yk, new[] { "Color squares", "Dark squares", "Balls" }, Cfg.Get("style", "color"), 248); var size = pick("Size", sk, new[] { "Small", "Medium", "Large", "Extra large" }, Cfg.Get("size", "medium"), 156); var lay = pick("Layout", lk, new[] { "Row", "Column", "Block 3 x 2" }, Cfg.Get("layout", "row"), 202);
+      string[] yk = { "color", "dark", "ball" }, sk = { "mini", "xs", "small", "medium", "large", "xl" }, lk = { "row", "column", "block" }; Func<string, string[], string[], string, int, ComboBox> pick = (t, keys, names, now, y) => { add(new Label { Text = t }, 20, y + 4, 160, 28); var c = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList }; c.Items.AddRange(names); c.SelectedIndex = Math.Max(0, Array.IndexOf(keys, now)); add(c, 210, y, 240, 32); return c; };
+      var sty = pick("Style", yk, new[] { "Color squares", "Dark squares", "Balls" }, Cfg.Get("style", "color"), 248); var size = pick("Size", sk, new[] { "Mini", "Extra small", "Small", "Medium", "Large", "Extra large" }, Cfg.Get("size", "medium"), 156); var lay = pick("Layout", lk, new[] { "Row", "Column", "Block 3 x 2" }, Cfg.Get("layout", "row"), 202);
       bool on = RunNow() != null; var auto = new CheckBox { Text = "Start with Windows", Checked = on || Cfg.Get("saved") == "" }; add(auto, 20, 298, 400, 34); var abv = new CheckBox { Text = "Keep above other windows", Checked = Above }; add(abv, 20, 332, 400, 34);
       var ok = new Button { Text = "Save", DialogResult = DialogResult.OK }; add(ok, 350, 386, 120, 42); var no = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel }; add(no, 480, 386, 120, 42); f.AcceptButton = ok; f.CancelButton = no;
       if (f.ShowDialog() == DialogResult.OK) { string np = path.Text.Trim().Trim('"'); if (np != Cfg.Get("path")) { book = null; err = warn = null; } if (lk[lay.SelectedIndex] != Cfg.Get("layout", "row")) { Cfg.Set("fx", lay.SelectedIndex == 0 ? .5 : 1); Cfg.Set("fy", 0); }

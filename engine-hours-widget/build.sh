@@ -12,4 +12,5 @@ R="$R -resource:src/app.ico,app.ico"
 mcs -target:winexe -platform:anycpu -optimize $R -win32icon:src/app.ico -main:Main_ -out:EngineHoursWidget.exe src/*.cs
 mcs $R -main:Stress -out:build/stress.exe src/*.cs tests/Stress.cs
 mcs $R -main:Shot -out:build/shot.exe src/*.cs tests/Shot.cs
+mcs $R -main:Sizes -out:build/sizes.exe src/*.cs tests/Sizes.cs
 echo "Built EngineHoursWidget.exe"
