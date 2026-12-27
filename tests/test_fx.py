@@ -30,7 +30,23 @@ def test_parse_and_render():
     text = render_fx(fx)
     assert "НБР Румынии, 23.12.2026" in text
     assert "🇪🇺 1 EUR = <b>5,0910</b> lei" in text and "🇺🇸 1 USD = <b>4,3300</b> lei  🔴" in text
-    assert "1 EUR = <b>19,85</b> MDL" in text and "1 USD = <b>41,59</b> ₴" in text
+    assert "1 USD = <b>0,8505</b> €" in text and "1 EUR = <b>1,1758</b> $" in text
+    assert "MDL" not in text and "курс гривны сейчас недоступен" in text
+
+
+def test_uah_from_nbu():
+    from bot.modules.portfolio.fx import parse_nbu, with_uah
+    fx = parse_fx(XML)
+    nbu = [{"cc": "USD", "rate": 41.6, "exchangedate": "24.12.2026"},
+           {"cc": "EUR", "rate": 48.9, "exchangedate": "24.12.2026"},
+           {"cc": "RON", "rate": 9.61, "exchangedate": "24.12.2026"}]
+    day, now = parse_nbu(nbu)
+    fx = with_uah(fx, day, now, {"USD": 41.5, "EUR": 48.9, "RON": 9.6})
+    assert fx.cross("USD", "UAH") == 41.6 and fx.cross("RON", "UAH") == 9.61
+    assert round(fx.change("USD", "UAH"), 3) == round((41.6 / 41.5 - 1) * 100, 3)
+    text = render_fx(fx)
+    assert "🇷🇴 1 RON = <b>9,610</b> ₴" in text and "🇪🇺 1 EUR = <b>48,90</b> ₴  ⚪" in text
+    assert "Национального банка Украины на 24.12.2026" in text
 
 
 ECB = """<?xml version="1.0" encoding="UTF-8"?>
@@ -50,6 +66,8 @@ async def test_fallback_to_ecb():
     def handler(request):
         if request.url.host == "www.bnr.ro":
             return httpx.Response(200, text="<html><title>Error</title></html>")
+        if request.url.host == "bank.gov.ua":
+            return httpx.Response(503)
         return httpx.Response(200, text=ECB)
 
     c = FxClient()
@@ -59,4 +77,4 @@ async def test_fallback_to_ecb():
     assert fx.source == "ECB" and fx.day == date(2026, 12, 23)
     assert round(fx.cross("EUR", "RON"), 4) == 5.09 and round(fx.cross("EUR", "USD"), 4) == 1.175
     text = render_fx(fx)
-    assert "ЕЦБ, 23.12.2026" in text and "MDL" not in text.split("<i>")[0]
+    assert "ЕЦБ, 23.12.2026" in text and "₴" not in text
