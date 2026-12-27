@@ -111,6 +111,7 @@ MIGRATIONS = [
     ("users", "morning_time", "TEXT"),          # 'HH:MM' или NULL = выкл
     ("users", "morning_sent", "TEXT"),          # дата последнего утреннего прогноза
     ("users", "alerts", "INTEGER NOT NULL DEFAULT 0"),
+    ("briefing", "etf", "INTEGER NOT NULL DEFAULT 0"),   # ежедневный обзор ETF вечером
 ]
 
 

@@ -109,9 +109,13 @@ class MarketClient:
         hit = self._cache.get(symbol)
         if hit and time.monotonic() - hit[0] < self.CACHE_TTL:
             return hit[1]
-        resp = await self._http.get(
-            CHART_URL.format(symbol=symbol), params={"range": "2y", "interval": "1d"}
-        )
+        for attempt in range(4):
+            resp = await self._http.get(
+                CHART_URL.format(symbol=symbol), params={"range": "2y", "interval": "1d"}
+            )
+            if resp.status_code not in (429, 500, 502, 503, 504) or attempt == 3:
+                break
+            await asyncio.sleep(2 * (attempt + 1))  # Yahoo ограничивает частоту запросов
         resp.raise_for_status()
         payload = resp.json()
         self._cache[symbol] = (time.monotonic(), payload)

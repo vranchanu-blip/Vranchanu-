@@ -29,6 +29,7 @@ from bot.modules.portfolio.alerts import setup_alerts
 from bot.modules.portfolio.chart import ensure_installed as ensure_charts, render as render_chart
 from bot.modules.portfolio.fx import PAIRS, SYMBOL as FX_SYMBOL, FxClient, FxRates
 from bot.modules.portfolio.history import PERIODS, load_levels, period_start, relative, save_history
+from bot.modules.portfolio.screener import collect as collect_etfs, render as render_etfs
 from bot.modules.portfolio.market import GROUPS, Instrument, MarketClient, Quote
 
 log = logging.getLogger(__name__)
@@ -275,7 +276,7 @@ def setup(ctx: AppContext) -> Module:
     markets_kb = kb(
         [Btn(text="🔄 Обновить", callback_data="pf:refresh")],
         [Btn(text="📈 График", callback_data="pf:chart:3m"), Btn(text="🔔 Тревоги", callback_data="pf:al")],
-        [Btn(text="💱 Курсы валют", callback_data="pf:fx")],
+        [Btn(text="💱 Курсы валют", callback_data="pf:fx"), Btn(text="🔍 Обзор ETF", callback_data="pf:etf")],
         [Btn(text="🏦 Мой портфель IBKR", callback_data="pf:ibkr")],
         [Btn(text="🏠 Главное меню", callback_data="core:main")],
     )
@@ -461,6 +462,23 @@ def setup(ctx: AppContext) -> Module:
     @router.message(Command("fx"))
     async def fx_cmd(message: Message) -> None:
         await message.answer(await fx_view(), reply_markup=fx_kb)
+
+    # ---------- обзор ETF ----------
+    async def etf_text(user_id: int) -> str:
+        items, pf = await asyncio.gather(collect_etfs(market.history), my_portfolio(user_id))
+        mine = {p.symbol for p in pf.positions} if isinstance(pf, Portfolio) else set()
+        return render_etfs(items, mine)
+
+    @router.callback_query(F.data == "pf:etf")
+    async def etf(call: CallbackQuery) -> None:
+        await call.answer("Собираю данные по фондам…")
+        await safe_edit(call, await etf_text(call.from_user.id), fx_kb)
+
+    @router.message(Command("etf"))
+    async def etf_cmd(message: Message) -> None:
+        await message.answer(await etf_text(message.from_user.id), reply_markup=fx_kb)
+
+    ctx.state["etf.text"] = etf_text
 
     # ---------- данные для других разделов (брифинг, вечерняя сводка) ----------
     async def snapshot(user_id: int) -> tuple[dict[str, Quote | Exception], Portfolio | Exception | None]:

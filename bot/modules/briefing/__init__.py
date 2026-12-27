@@ -122,11 +122,15 @@ def setup(ctx: AppContext) -> Module:
             f"☀️ <b>Утренний брифинг:</b> {'каждый день в ' + morning if morning else 'выключен'}\n"
             "<i>Погода, рынки и ваш портфель, курсы НБР и напоминания на день — одним сообщением.</i>\n\n"
             f"🌙 <b>Вечерние итоги биржи:</b> {'по будням в ' + evening_local(tz) if s['evening'] else 'выключены'}\n"
-            "<i>Как закрылись индексы, сырьё, крипта и ваш портфель — сразу после закрытия биржи США.</i>"
+            "<i>Как закрылись индексы, сырьё, крипта и ваш портфель — сразу после закрытия биржи США.</i>\n\n"
+            f"🔍 <b>Обзор ETF:</b> {'по будням в ' + evening_local(tz) if s['etf'] else 'выключен'}\n"
+            "<i>Лидеры и самые слабые за день и неделю, фонды в сильном тренде и сильно подешевевшие — "
+            "из 34 популярных ETF.</i>"
         )
         return text, kb(
             [Btn(text=f"☀️ Утро: {morning or 'выкл'}", callback_data="br:mt"),
              Btn(text=f"🌙 Вечер: {'вкл' if s['evening'] else 'выкл'}", callback_data="br:ev")],
+            [Btn(text=f"🔍 ETF: {'вкл' if s['etf'] else 'выкл'}", callback_data="br:etf")],
             [Btn(text="👀 Утренний сейчас", callback_data="br:now:m"),
              Btn(text="👀 Вечерний сейчас", callback_data="br:now:e")],
             [Btn(text="🏠 Главное меню", callback_data="core:main")],
@@ -157,6 +161,13 @@ def setup(ctx: AppContext) -> Module:
         await update(call.from_user.id, evening=0 if s["evening"] else 1)
         await edit(call, *await view(call.from_user.id))
         await call.answer("Вечерние итоги включены" if not s["evening"] else "Вечерние итоги выключены")
+
+    @router.callback_query(F.data == "br:etf")
+    async def toggle_etf(call: CallbackQuery) -> None:
+        s = await settings(call.from_user.id)
+        await update(call.from_user.id, etf=0 if s["etf"] else 1)
+        await edit(call, *await view(call.from_user.id))
+        await call.answer("Обзор ETF включён" if not s["etf"] else "Обзор ETF выключен")
 
     @router.callback_query(F.data == "br:mt")
     async def pick_time(call: CallbackQuery) -> None:
@@ -216,7 +227,7 @@ def setup(ctx: AppContext) -> Module:
 
     async def tick(now_utc: datetime) -> None:
         rows = await ctx.db.fetchall(
-            "SELECT * FROM briefing WHERE morning_time IS NOT NULL OR evening = 1"
+            "SELECT * FROM briefing WHERE morning_time IS NOT NULL OR evening = 1 OR etf = 1"
         )
         ny = now_utc.astimezone(NY)
         for r in rows:
@@ -229,13 +240,20 @@ def setup(ctx: AppContext) -> Module:
                 if r["morning_sent"] != today and target <= local < target + MORNING_WINDOW:
                     await update(uid, morning_sent=today)
                     await send(uid, await morning_text(uid, now_utc))
-            if r["evening"] and ny.weekday() < 5 and r["evening_sent"] != ny.date().isoformat():
+            if (r["evening"] or r["etf"]) and ny.weekday() < 5 and r["evening_sent"] != ny.date().isoformat():
                 target = datetime.combine(ny.date(), EVENING_AT, NY)
                 if target <= ny < target + EVENING_WINDOW:
                     await update(uid, evening_sent=ny.date().isoformat())
                     text = await evening_text(uid, ny.date())
-                    if text:  # None — праздник, торгов не было
+                    if text is None:  # праздник, торгов не было
+                        continue
+                    if r["evening"]:
                         await send(uid, text)
+                    etf_fn = ctx.state.get("etf.text")
+                    if r["etf"] and etf_fn:
+                        etf = await safe(etf_fn(uid), "etf")
+                        if etf:
+                            await send(uid, etf)
 
     async def run_forever() -> None:
         while True:
