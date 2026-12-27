@@ -79,6 +79,15 @@ def setup(ctx: AppContext) -> Module:
     async def send(user_id: int, text: str) -> None:
         await send_many(ctx, [(user_id, text)])
 
+    async def short_for(user_id: int) -> str | None:
+        place = await store.active(user_id)
+        if not place:
+            return None
+        fc = await client.forecast(place["lat"], place["lon"])
+        return fc.short(place["name"])
+
+    ctx.state["weather.short"] = short_for
+
     notifier = WeatherNotifier(ctx.db, store, client, send)
     ctx.background.append(notifier.run_forever)
     ctx.shutdown.append(client.close)

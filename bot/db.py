@@ -56,6 +56,15 @@ CREATE TABLE IF NOT EXISTS price_alerts (
     created_at  TEXT NOT NULL
 );
 
+-- ===== Модуль «Сводки» =====
+CREATE TABLE IF NOT EXISTS briefing (
+    user_id       INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    morning_time  TEXT,                          -- 'HH:MM' или NULL = выкл
+    morning_sent  TEXT,                          -- дата последнего брифинга
+    evening       INTEGER NOT NULL DEFAULT 0,    -- вечерние итоги биржи
+    evening_sent  TEXT                           -- дата торгов последней сводки
+);
+
 -- ===== Модуль «Дела» =====
 CREATE TABLE IF NOT EXISTS reminders (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,

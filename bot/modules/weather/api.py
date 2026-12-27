@@ -121,6 +121,16 @@ class Forecast:
         order = ["storm", "snow", "rain", "wind", "frost"]
         return [found[k] for k in order if k in found]
 
+    def short(self, place: str | None) -> str:
+        """Две строки для утреннего брифинга."""
+        cur, daily = self.raw["current"], self.raw["daily"]
+        code = int(cur["weather_code"])
+        rain = daily["precipitation_probability_max"][0] or 0
+        line = (f"{icon(code, bool(cur.get('is_day', 1)))} {escape(place or 'Погода')}: "
+                f"<b>{temp(cur['temperature_2m'])}</b>, {describe(code)}")
+        return line + (f"\nДнём {temp(daily['temperature_2m_min'][0])}…{temp(daily['temperature_2m_max'][0])}"
+                       f"{f', осадки {rain}%' if rain >= 30 else ''}")
+
     def render(self, place: str | None) -> str:
         cur, daily, hourly = self.raw["current"], self.raw["daily"], self.raw["hourly"]
         is_day = bool(cur.get("is_day", 1))

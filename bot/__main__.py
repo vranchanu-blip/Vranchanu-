@@ -21,12 +21,12 @@ from bot.config import load_settings
 from bot.core.menu import setup_core
 from bot.core.registry import AppContext
 from bot.db import Database
-from bot.modules import portfolio, tasks, weather
+from bot.modules import briefing, portfolio, tasks, weather
 
 log = logging.getLogger(__name__)
 
 # Порядок = порядок кнопок в главном меню.
-MODULES = [weather, portfolio, tasks]
+MODULES = [weather, portfolio, tasks, briefing]  # briefing — последним: берёт данные у остальных
 
 
 class UserMiddleware(BaseMiddleware):
@@ -67,6 +67,10 @@ async def main() -> None:
         BotCommand(command="weather", description="Погода"),
         BotCommand(command="market", description="Рынки: индексы, серебро, нефть, биткоин"),
         BotCommand(command="ibkr", description="Мой портфель Interactive Brokers"),
+        BotCommand(command="chart", description="График: портфель против индексов"),
+        BotCommand(command="alerts", description="Ценовые тревоги"),
+        BotCommand(command="fx", description="Курсы валют НБР"),
+        BotCommand(command="briefing", description="Утренний брифинг и вечерние итоги"),
         BotCommand(command="todo", description="Дела: напоминания и списки"),
         BotCommand(command="remind", description="Напоминание: /remind завтра в 9 позвонить"),
         BotCommand(command="help", description="Помощь"),

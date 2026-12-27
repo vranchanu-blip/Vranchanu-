@@ -27,6 +27,7 @@ from bot.db import utcnow
 from bot.modules.portfolio.ibkr import IbkrClient, IbkrError, Portfolio, parse_statement
 from bot.modules.portfolio.alerts import setup_alerts
 from bot.modules.portfolio.chart import ensure_installed as ensure_charts, render as render_chart
+from bot.modules.portfolio.fx import PAIRS, SYMBOL as FX_SYMBOL, FxClient, FxRates
 from bot.modules.portfolio.history import PERIODS, load_levels, period_start, relative, save_history
 from bot.modules.portfolio.market import GROUPS, Instrument, MarketClient, Quote
 
@@ -203,6 +204,51 @@ def render_ibkr(pf: Portfolio) -> str:
     return "\n".join(lines)
 
 
+def fx_lines(fx: FxRates, compact: bool = False) -> list[str]:
+    pairs = PAIRS[:2] if compact else PAIRS
+    lines = []
+    for base, quote, flag, digits in pairs:
+        value = fx.cross(base, quote)
+        if value is None:
+            continue
+        ch = fx.change(base, quote)
+        delta = f"  {change(ch)}" if ch is not None and not compact else ""
+        lines.append(f"{flag} 1 {base} = <b>{num(value, digits)}</b> {escape(FX_SYMBOL.get(quote, quote))}{delta}")
+    return lines
+
+
+def render_fx(fx: FxRates) -> str:
+    return "\n".join([
+        f"💱 <b>Курсы валют</b> · НБР Румынии, {fx.day:%d.%m.%Y}",
+        "",
+        *fx_lines(fx),
+        "",
+        "<i>Официальный курс Национального банка Румынии, публикуется по рабочим дням около 13:00. "
+        "Изменение — к предыдущей публикации. Курсы к MDL и UAH посчитаны через лей — это ориентир, "
+        "в обменниках будет иначе.</i>",
+    ])
+
+
+def compact_market_lines(quotes: dict[str, Quote | Exception], pf: Portfolio | Exception | None,
+                         with_ytd: bool = True) -> list[str]:
+    """Короткие строки для брифинга и вечерней сводки."""
+    lines = []
+    for title, _, items in GROUPS:
+        for inst in items:
+            q = quotes.get(inst.symbol)
+            if isinstance(q, Quote):
+                ytd = f" · с н.г. {change(q.ytd_pct)}" if with_ytd else ""
+                lines.append(f"{inst.icon} {escape(inst.name)}: {change(q.day_pct)}{ytd}")
+            else:
+                lines.append(f"{inst.icon} {escape(inst.name)}: нет данных")
+        if title.startswith("📊") and isinstance(pf, Portfolio):
+            ret = pf.day_return
+            day = f"{change(ret[1])} ({ret[0]:%d.%m})" if ret else "—"
+            ytd = f" · с н.г. {change(pf.ytd_pct)}" if with_ytd else ""
+            lines.append(f"💼 Мой портфель: {day}{ytd}")
+    return lines
+
+
 def kb(*rows: list[Btn]) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[r for r in rows if r])
 
@@ -219,13 +265,15 @@ def setup(ctx: AppContext) -> Module:
     router = Router(name="portfolio")
     market = MarketClient()
     ibkr = IbkrClient()
-    ctx.shutdown += [market.close, ibkr.close]
+    fx_client = FxClient()
+    ctx.shutdown += [market.close, ibkr.close, fx_client.close]
     ctx.background.append(ensure_charts)  # поставить библиотеку графиков заранее, в фоне
     setup_alerts(router, ctx, market)
 
     markets_kb = kb(
         [Btn(text="🔄 Обновить", callback_data="pf:refresh")],
         [Btn(text="📈 График", callback_data="pf:chart:3m"), Btn(text="🔔 Тревоги", callback_data="pf:al")],
+        [Btn(text="💱 Курсы валют", callback_data="pf:fx")],
         [Btn(text="🏦 Мой портфель IBKR", callback_data="pf:ibkr")],
         [Btn(text="🏠 Главное меню", callback_data="core:main")],
     )
@@ -392,6 +440,38 @@ def setup(ctx: AppContext) -> Module:
             await call.message.answer(text, reply_markup=markets_kb)
         else:
             await safe_edit(call, text, markets_kb)
+
+    # ---------- курсы валют ----------
+    async def fx_view() -> str:
+        try:
+            return render_fx(await fx_client.latest())
+        except Exception as exc:  # noqa: BLE001
+            log.warning("fx failed: %r", exc)
+            return "⚠️ Не удалось получить курсы Нацбанка Румынии. Попробуйте позже."
+
+    fx_kb = kb([Btn(text="⬅️ Рынки", callback_data="pf:back")])
+
+    @router.callback_query(F.data == "pf:fx")
+    async def fx(call: CallbackQuery) -> None:
+        await call.answer()
+        await safe_edit(call, await fx_view(), fx_kb)
+
+    @router.message(Command("fx"))
+    async def fx_cmd(message: Message) -> None:
+        await message.answer(await fx_view(), reply_markup=fx_kb)
+
+    # ---------- данные для других разделов (брифинг, вечерняя сводка) ----------
+    async def snapshot(user_id: int) -> tuple[dict[str, Quote | Exception], Portfolio | Exception | None]:
+        instruments = [inst for _, _, items in GROUPS for inst in items]
+        quotes_list, pf = await asyncio.gather(
+            market.quotes([i.symbol for i in instruments]), my_portfolio(user_id)
+        )
+        return dict(zip((i.symbol for i in instruments), quotes_list)), pf
+
+    ctx.state["markets.snapshot"] = snapshot
+    ctx.state["markets.lines"] = compact_market_lines
+    ctx.state["fx.latest"] = fx_client.latest
+    ctx.state["fx.lines"] = fx_lines
 
     # ---------- рынки ----------
     @router.callback_query(F.data.in_({"m:portfolio", "pf:refresh"}))
