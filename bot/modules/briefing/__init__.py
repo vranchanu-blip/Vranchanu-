@@ -74,7 +74,7 @@ def setup(ctx: AppContext) -> Module:
             quotes, pf = snap
             lines += ["📈 <b>Рынки</b> <i>(за последнюю сессию)</i>", *ctx.state["markets.lines"](quotes, pf), ""]
         if fx:
-            lines += ["💱 <b>Курсы НБР</b>", *ctx.state["fx.lines"](fx, compact=True), ""]
+            lines += [f"💱 <b>Курсы {'НБР' if fx.source == 'BNR' else 'ЕЦБ'}</b>", *ctx.state["fx.lines"](fx, compact=True), ""]
         lines += await today_reminders(user_id, tz, now)
         return "\n".join(lines).rstrip()
 
