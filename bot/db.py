@@ -35,6 +35,27 @@ CREATE TABLE IF NOT EXISTS ibkr_accounts (
     updated_at  TEXT NOT NULL
 );
 
+-- История стоимости портфеля по дням (из отчётов IBKR) — для графиков
+CREATE TABLE IF NOT EXISTS portfolio_history (
+    user_id  INTEGER NOT NULL,
+    day      TEXT NOT NULL,                      -- ISO дата отчёта
+    nav      REAL NOT NULL,                      -- стоимость счёта в базовой валюте
+    flow     REAL,                               -- пополнения(+)/выводы(−) за день; NULL — неизвестно
+    PRIMARY KEY (user_id, day)
+);
+
+-- Ценовые тревоги
+CREATE TABLE IF NOT EXISTS price_alerts (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    symbol      TEXT NOT NULL,
+    kind        TEXT NOT NULL,                   -- above | below | up | down
+    value       REAL NOT NULL,
+    active      INTEGER NOT NULL DEFAULT 1,
+    last_fired  TEXT,                            -- дата торгов, когда сработала (для up/down)
+    created_at  TEXT NOT NULL
+);
+
 -- ===== Модуль «Дела» =====
 CREATE TABLE IF NOT EXISTS reminders (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,

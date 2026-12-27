@@ -12,12 +12,21 @@ from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
-from aiogram.types import CallbackQuery, InlineKeyboardButton as Btn, InlineKeyboardMarkup, Message
+from aiogram.types import (
+    BufferedInputFile,
+    CallbackQuery,
+    InlineKeyboardButton as Btn,
+    InlineKeyboardMarkup,
+    InputMediaPhoto,
+    Message,
+)
 
 from bot.core.registry import AppContext, Module
 from bot.core.usertz import user_zone
 from bot.db import utcnow
 from bot.modules.portfolio.ibkr import IbkrClient, IbkrError, Portfolio, parse_statement
+from bot.modules.portfolio.chart import ensure_installed as ensure_charts, render as render_chart
+from bot.modules.portfolio.history import PERIODS, load_levels, period_start, relative, save_history
 from bot.modules.portfolio.market import GROUPS, Instrument, MarketClient, Quote
 
 log = logging.getLogger(__name__)
@@ -210,9 +219,11 @@ def setup(ctx: AppContext) -> Module:
     market = MarketClient()
     ibkr = IbkrClient()
     ctx.shutdown += [market.close, ibkr.close]
+    ctx.background.append(ensure_charts)  # поставить библиотеку графиков заранее, в фоне
 
     markets_kb = kb(
         [Btn(text="🔄 Обновить", callback_data="pf:refresh")],
+        [Btn(text="📈 График", callback_data="pf:chart:3m"), Btn(text="🔔 Тревоги", callback_data="pf:al")],
         [Btn(text="🏦 Мой портфель IBKR", callback_data="pf:ibkr")],
         [Btn(text="🏠 Главное меню", callback_data="core:main")],
     )
@@ -233,6 +244,7 @@ def setup(ctx: AppContext) -> Module:
             return pf
         if pf.raw:
             await ctx.db.set_kv(key, pf.raw)
+        await save_history(ctx.db, user_id, pf)
         return pf
 
     async def my_portfolio(user_id: int) -> Portfolio | Exception | None:
@@ -286,6 +298,98 @@ def setup(ctx: AppContext) -> Module:
             reason = f"\n<i>Причина: {escape(pf.error)}</i>" if pf.error else ""
             text = STALE_NOTE + reason + "\n\n" + text
         return text, markup
+
+    # ---------- график: портфель против индексов ----------
+    def chart_kb(active: str) -> InlineKeyboardMarkup:
+        return kb(
+            [Btn(text=("• " if k == active else "") + title, callback_data=f"pf:chart:{k}")
+             for k, (title, _) in PERIODS.items()],
+            [Btn(text="⬅️ Рынки", callback_data="pf:back")],
+        )
+
+    async def build_chart(user_id: int, key: str) -> tuple[bytes, str] | str:
+        pf = await my_portfolio(user_id)
+        today = datetime.now(TZ).date()
+        start = period_start(key, today)
+        series: dict[str, list] = {}
+        notes = []
+        if pf is not None:
+            levels = await load_levels(ctx.db, user_id)
+            points = relative(levels, start)
+            if points:
+                series["Мой портфель"] = points
+                if levels[0][0] > start:
+                    notes.append(f"история портфеля в боте — с {levels[0][0]:%d.%m.%Y}")
+        for symbol, name in (("^GSPC", "S&P 500"), ("^NDX", "Nasdaq-100")):
+            try:
+                bars = await market.history(symbol)
+            except Exception as exc:  # noqa: BLE001
+                log.warning("history %s failed: %r", symbol, exc)
+                continue
+            points = relative(bars, start)
+            if points:
+                series[name] = points
+        if not series:
+            return "⚠️ Нет данных для графика. Попробуйте позже."
+        title, _ = PERIODS[key]
+        png = await asyncio.to_thread(render_chart, series, f"Доходность: {title}")
+        lines = [f"📈 <b>Доходность — {title}</b>"]
+        for name, points in series.items():
+            icon = "💼" if "портфель" in name else "🇺🇸"
+            lines.append(f"{icon} {escape(name)}: {change(points[-1][1])}")
+        lines.append("<i>Портфель — без учёта пополнений и выводов.</i>")
+        if notes:
+            lines.append("<i>" + "; ".join(notes) + "</i>")
+        return png, "\n".join(lines)
+
+    @router.callback_query(F.data.startswith("pf:chart:"))
+    async def chart(call: CallbackQuery) -> None:
+        key = call.data.rsplit(":", 1)[1]
+        if key not in PERIODS:
+            await call.answer()
+            return
+        if not await ensure_charts():
+            await call.answer("Графики ещё устанавливаются на сервере — попробуйте через пару минут.",
+                              show_alert=True)
+            return
+        await call.answer("Рисую график…")
+        result = await build_chart(call.from_user.id, key)
+        if isinstance(result, str):
+            await call.message.answer(result)
+            return
+        png, caption = result
+        photo = BufferedInputFile(png, filename="chart.png")
+        if call.message.photo:
+            try:
+                await call.message.edit_media(InputMediaPhoto(media=photo, caption=caption), reply_markup=chart_kb(key))
+                return
+            except TelegramBadRequest:
+                pass
+        await call.message.answer_photo(photo, caption=caption, reply_markup=chart_kb(key))
+
+    @router.message(Command("chart"))
+    async def chart_cmd(message: Message) -> None:
+        if not await ensure_charts():
+            await message.answer("Графики ещё устанавливаются на сервере — попробуйте через пару минут.")
+            return
+        result = await build_chart(message.from_user.id, "3m")
+        if isinstance(result, str):
+            await message.answer(result)
+            return
+        png, caption = result
+        await message.answer_photo(BufferedInputFile(png, filename="chart.png"), caption=caption,
+                                   reply_markup=chart_kb("3m"))
+
+    @router.callback_query(F.data == "pf:back")
+    async def back_from_photo(call: CallbackQuery, state: FSMContext) -> None:
+        """Из сообщения-картинки текст не отредактировать — присылаем рынки новым сообщением."""
+        await state.clear()
+        await call.answer()
+        text = await markets_view(call.from_user.id)
+        if call.message.photo:
+            await call.message.answer(text, reply_markup=markets_kb)
+        else:
+            await safe_edit(call, text, markets_kb)
 
     # ---------- рынки ----------
     @router.callback_query(F.data.in_({"m:portfolio", "pf:refresh"}))

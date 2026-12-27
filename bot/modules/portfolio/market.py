@@ -49,6 +49,18 @@ def pct(now: float, base: float | None) -> float | None:
     return (now / base - 1) * 100 if base else None
 
 
+def parse_bars(payload: dict) -> list[tuple[date, float]]:
+    """Дневные закрытия (дата биржи, цена) из ответа Yahoo chart."""
+    result = payload["chart"]["result"][0]
+    tz = ZoneInfo(result["meta"].get("exchangeTimezoneName") or "America/New_York")
+    closes = result["indicators"]["quote"][0]["close"]
+    return [
+        (datetime.fromtimestamp(ts, tz).date(), float(c))
+        for ts, c in zip(result["timestamp"], closes)
+        if c is not None
+    ]
+
+
 def parse_chart(payload: dict, now: datetime | None = None) -> Quote:
     """Разобрать ответ Yahoo chart (range=2y, interval=1d)."""
     result = payload["chart"]["result"][0]
@@ -91,9 +103,9 @@ class MarketClient:
 
     def __init__(self, timeout: float = 20.0):
         self._http = httpx.AsyncClient(timeout=timeout, headers={"User-Agent": USER_AGENT})
-        self._cache: dict[str, tuple[float, Quote]] = {}
+        self._cache: dict[str, tuple[float, dict]] = {}
 
-    async def quote(self, symbol: str) -> Quote:
+    async def _payload(self, symbol: str) -> dict:
         hit = self._cache.get(symbol)
         if hit and time.monotonic() - hit[0] < self.CACHE_TTL:
             return hit[1]
@@ -101,9 +113,15 @@ class MarketClient:
             CHART_URL.format(symbol=symbol), params={"range": "2y", "interval": "1d"}
         )
         resp.raise_for_status()
-        q = parse_chart(resp.json())
-        self._cache[symbol] = (time.monotonic(), q)
-        return q
+        payload = resp.json()
+        self._cache[symbol] = (time.monotonic(), payload)
+        return payload
+
+    async def quote(self, symbol: str) -> Quote:
+        return parse_chart(await self._payload(symbol))
+
+    async def history(self, symbol: str) -> list[tuple[date, float]]:
+        return parse_bars(await self._payload(symbol))
 
     async def quotes(self, symbols: list[str]) -> list[Quote | Exception]:
         return await asyncio.gather(*(self.quote(s) for s in symbols), return_exceptions=True)
