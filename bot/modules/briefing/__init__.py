@@ -24,6 +24,7 @@ NY = ZoneInfo("America/New_York")
 EVENING_AT = time(16, 30)               # после закрытия биржи США (16:00) и задержки котировок
 MORNING_WINDOW = timedelta(hours=2)     # если бот был выключен в нужное время — догоняем
 EVENING_WINDOW = timedelta(hours=3)
+DEFAULT_MORNING = "07:30"
 MORNING_TIMES = ["06:00", "06:30", "07:00", "07:30", "08:00", "08:30", "09:00", "09:30"]
 TIME_RE = re.compile(r"^\s*([01]?\d|2[0-3])[:.\s]([0-5]\d)\s*$")
 WEEKDAYS = ["понедельник", "вторник", "среда", "четверг", "пятница", "суббота", "воскресенье"]
@@ -41,8 +42,25 @@ def setup(ctx: AppContext) -> Module:
     router = Router(name="briefing")
 
     async def settings(user_id: int):
-        await ctx.db.execute("INSERT OR IGNORE INTO briefing(user_id) VALUES(?)", (user_id,))
+        await ctx.db.execute(
+            "INSERT OR IGNORE INTO briefing(user_id, morning_time, evening, etf) VALUES(?, ?, 1, 1)",
+            (user_id, DEFAULT_MORNING),
+        )
         return await ctx.db.fetchone("SELECT * FROM briefing WHERE user_id = ?", (user_id,))
+
+    async def enable_defaults() -> None:
+        """Один раз: включить сводки всем, у кого они были выключены (раньше по умолчанию всё было выкл)."""
+        if await ctx.db.get_kv("briefing_defaults_v1"):
+            return
+        users = await ctx.db.fetchall("SELECT id FROM users")
+        for u in users:
+            await settings(u["id"])
+        await ctx.db.execute(
+            "UPDATE briefing SET morning_time = ?, evening = 1, etf = 1 "
+            "WHERE morning_time IS NULL AND evening = 0 AND etf = 0",
+            (DEFAULT_MORNING,),
+        )
+        await ctx.db.set_kv("briefing_defaults_v1", "1")
 
     async def update(user_id: int, **fields) -> None:
         await settings(user_id)
@@ -256,6 +274,7 @@ def setup(ctx: AppContext) -> Module:
                             await send(uid, etf)
 
     async def run_forever() -> None:
+        await enable_defaults()
         while True:
             try:
                 await tick(datetime.now(timezone.utc))
@@ -265,4 +284,5 @@ def setup(ctx: AppContext) -> Module:
 
     ctx.background.append(run_forever)
     ctx.state["briefing.tick"] = tick
+    ctx.state["briefing.enable_defaults"] = enable_defaults
     return Module(key="briefing", title="☀️ Сводки", router=router)

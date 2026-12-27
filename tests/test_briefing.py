@@ -33,11 +33,10 @@ async def test_briefing(env, monkeypatch):  # noqa: F811
     tick = st["briefing.tick"]
 
     await msg("/start")
-    r = await cb("m:briefing")
-    assert "Утренний брифинг:</b> выключен" in r.text
-    await cb("br:t:0730")
-    r = await cb("br:ev")
-    assert "каждый день в 07:30" in r.text and "по будням в 23:30" in r.text
+    r = await cb("m:briefing")                          # по умолчанию всё включено
+    assert "каждый день в 07:30" in r.text and "Вечерние итоги биржи:</b> по будням в 23:30" in r.text
+    r = await cb("br:etf")                              # обзор ETF в этом тесте не нужен
+    assert "Обзор ETF:</b> выключен" in r.text
     await db.execute(
         "INSERT INTO reminders(user_id, text, due_at, tz, created_at) VALUES(1, 'Позвонить в банк', "
         "'2026-12-23T08:00:00+00:00', 'Europe/Bucharest', 'x')")
@@ -72,3 +71,16 @@ async def test_briefing(env, monkeypatch):  # noqa: F811
     n = len(session.calls)
     await tick(datetime(2026, 12, 26, 21, 31, tzinfo=timezone.utc))
     assert not [t for t in sent(n) if "Итоги" in t]
+
+
+
+async def test_enable_defaults_for_existing_users(env):  # noqa: F811
+    msg, cb, db, session = env
+    await msg("/start")
+    await db.execute("INSERT INTO briefing(user_id) VALUES(1)")          # старая запись: всё выключено
+    await session.ctx.state["briefing.enable_defaults"]()
+    row = await db.fetchone("SELECT morning_time, evening, etf FROM briefing WHERE user_id = 1")
+    assert (row["morning_time"], row["evening"], row["etf"]) == ("07:30", 1, 1)
+    await cb("br:t:off")                                                 # выключили сами — больше не включаем
+    await session.ctx.state["briefing.enable_defaults"]()
+    assert (await db.fetchone("SELECT morning_time FROM briefing WHERE user_id = 1"))["morning_time"] is None

@@ -58,7 +58,8 @@ async def test_etf_button_and_evening(env, monkeypatch):  # noqa: F811
         return {s: Quote(s, 1.0, day, 0.5, 1.0, 0.0, False) for s in ("^GSPC", "^NDX", "SI=F", "BZ=F", "BTC-USD")}, None
 
     st["markets.snapshot"] = fake_snapshot
-    r = await cb("br:etf")
+    await cb("m:briefing")                              # по умолчанию всё включено
+    r = await cb("br:ev")                               # оставим только обзор ETF
     assert "Обзор ETF:</b> по будням в 23:30" in r.text and "Вечерние итоги биржи:</b> выключены" in r.text
     n = len(session.calls)
     await st["briefing.tick"](datetime(2026, 12, 23, 21, 31, tzinfo=timezone.utc))
