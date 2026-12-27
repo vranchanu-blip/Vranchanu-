@@ -98,7 +98,9 @@ async def test_preset_and_portfolio_alert(env, monkeypatch):  # noqa: F811
     await db.execute("INSERT INTO ibkr_accounts VALUES(1, 'tok', '1', 'x')")
 
     r = await cb("pf:al:preset")
-    assert f"Добавлено тревог: {len(PRESET) + 1}" in r.text and "💼 Мой портфель: падение за день от 2,00%" in r.text
+    assert f"Добавлено тревог: {len(PRESET) + 2}" in r.text and "💼 Мой портфель: падение за день от 2,00%" in r.text
+    assert "S&amp;P 500: падение за день от 2,00%" in r.text and "Биткоин: рост за день от 6,00%" in r.text
+    assert "📊 Каждая позиция портфеля: рост или падение за день от 2,00%" in r.text
     r = await cb("pf:al:preset")
     assert "Набор уже включён" in r.text
 
@@ -112,6 +114,53 @@ async def test_preset_and_portfolio_alert(env, monkeypatch):  # noqa: F811
     await check(now=0.0)
     texts = fired(n)
     assert len(texts) == 1 and "Мой портфель" in texts[0] and "Доходность за 24.11: <b>-2,61%</b>" in texts[0]
+    assert not any("позиции портфеля" in t for t in texts)                 # все бумаги сегодня +0,1%
     n = len(session.calls)
     await check(now=4000.0)                                   # через час — тот же отчёт, не повторяем
     assert fired(n) == []
+
+
+
+async def test_positions_alert(env, monkeypatch):  # noqa: F811
+    from bot.modules.portfolio.alerts import yahoo_symbol
+    from bot.modules.portfolio.ibkr import IbkrClient, parse_statement
+    from bot.modules.portfolio.market import MarketClient
+    from tests.test_ibkr import STATEMENT
+
+    asked = []
+    moves = {"AAPL": 3.1, "VWCE.DE": -0.5}
+
+    async def fake_quote(self, symbol):
+        asked.append(symbol)
+        return Quote(symbol, 100.0, date(2026, 12, 24), moves.get(symbol, 0.0), 0.0, 0.0, True)
+
+    async def fake_portfolio(self, token, query_id, fresh=False):
+        return parse_statement(STATEMENT)               # позиции AAPL (USD) и VWCE (EUR)
+
+    monkeypatch.setattr(MarketClient, "quote", fake_quote)
+    monkeypatch.setattr(IbkrClient, "portfolio", fake_portfolio)
+    msg, cb, db, session = env
+    check = session.ctx.state["alerts.check"]
+    await msg("/start")
+    await db.execute("INSERT INTO ibkr_accounts VALUES(1, 'tok', '1', 'x')")
+    await cb("pf:al:k:p:move")
+    r = await msg("2")
+    assert "📊 Каждая позиция портфеля" in r.text
+
+    def fired(n):
+        return [c.text for c in session.calls[n:] if isinstance(c, SendMessage) and "позиции портфеля" in (c.text or "")]
+
+    n = len(session.calls)
+    await check(now=0.0)
+    texts = fired(n)
+    assert len(texts) == 1 and "AAPL" in texts[0] and "+3,10%" in texts[0] and "VWCE" not in texts[0]
+    assert set(asked) >= {"AAPL", "VWCE.DE"}
+    n = len(session.calls)
+    await check(now=10.0)                                  # тот же день — AAPL не повторяем
+    assert fired(n) == []
+    moves["VWCE.DE"] = -2.4
+    n = len(session.calls)
+    await check(now=20.0)
+    texts = fired(n)
+    assert len(texts) == 1 and "VWCE" in texts[0] and "AAPL" not in texts[0]
+    assert yahoo_symbol("ABBN", "CHF") == "ABBN.SW" and yahoo_symbol("QQQM", "USD") == "QQQM"

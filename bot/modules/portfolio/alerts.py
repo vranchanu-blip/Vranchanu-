@@ -40,6 +40,15 @@ PRESET = [
     ("BTC-USD", "up", 6.0), ("BTC-USD", "down", 6.0),
 ]
 PORTFOLIO_PRESET = (PORTFOLIO, "down", 2.0)
+POSITIONS = "POSITIONS"              # каждая позиция портфеля: рост или падение за день
+POSITIONS_PRESET = (POSITIONS, "move", 2.0)
+MIN_POSITION_VALUE = 50.0            # совсем мелкие позиции не проверяем
+# Валюта позиции IBKR → суффикс тикера на Yahoo (у американских бумаг суффикса нет)
+YAHOO_SUFFIX = {"CHF": ".SW", "GBP": ".L", "EUR": ".DE", "CAD": ".TO", "JPY": ".T", "HKD": ".HK", "AUD": ".AX"}
+
+
+def yahoo_symbol(symbol: str, currency: str) -> str:
+    return symbol.replace(" ", "-") + YAHOO_SUFFIX.get(currency, "")
 NUM_RE = re.compile(r"^\s*([0-9]+(?:[.,][0-9]+)?)\s*%?\s*$")
 
 
@@ -60,6 +69,8 @@ def describe(symbol: str, kind: str, value: float) -> str:
         return f"{name}: цена выше {fmt(value)}{unit}"
     if kind == "below":
         return f"{name}: цена ниже {fmt(value)}{unit}"
+    if symbol == POSITIONS:
+        return f"📊 Каждая позиция портфеля: рост или падение за день от {fmt(value)}%"
     if kind == "up":
         return f"{name}: рост за день от {fmt(value)}%"
     return f"{name}: падение за день от {fmt(value)}%"
@@ -163,13 +174,14 @@ def setup_alerts(router: Router, ctx: AppContext, market: MarketClient) -> None:
                          "поэтому тревога сработает утром следующего дня.</i>",
                    kb([Btn(text="📈 " + KINDS["up"], callback_data="pf:al:k:p:up"),
                        Btn(text="📉 " + KINDS["down"], callback_data="pf:al:k:p:down")],
+                      [Btn(text="📊 Каждая позиция: рост или падение, %", callback_data="pf:al:k:p:move")],
                       [Btn(text="⬅️ Назад", callback_data="pf:al:new")]))
         await call.answer()
 
     @router.callback_query(F.data == "pf:al:preset")
     async def preset(call: CallbackQuery) -> None:
         uid = call.from_user.id
-        wanted = list(PRESET) + ([PORTFOLIO_PRESET] if await has_ibkr(uid) else [])
+        wanted = list(PRESET) + ([PORTFOLIO_PRESET, POSITIONS_PRESET] if await has_ibkr(uid) else [])
         existing = {(r["symbol"], r["kind"], r["value"]) for r in await ctx.db.fetchall(
             "SELECT symbol, kind, value FROM price_alerts WHERE user_id = ? AND active = 1", (uid,))}
         count = len(existing)
@@ -206,8 +218,9 @@ def setup_alerts(router: Router, ctx: AppContext, market: MarketClient) -> None:
         _, _, _, n, kind = call.data.split(":")
         if n == "p":
             await state.set_state(AlertSetup.value)
-            await state.update_data(symbol=PORTFOLIO, kind=kind)
-            await edit(call, f"🔔 <b>💼 Мой портфель</b> · {KINDS[kind]}\n\nНапишите процент, например <code>2</code>.",
+            await state.update_data(symbol=POSITIONS if kind == "move" else PORTFOLIO, kind=kind)
+            title = "Каждая позиция: рост или падение за день, %" if kind == "move" else KINDS[kind]
+            await edit(call, f"🔔 <b>💼 Мой портфель</b> · {title}\n\nНапишите процент, например <code>2</code>.",
                        kb([Btn(text="⬅️ Назад", callback_data="pf:al:i:p")]))
             await call.answer()
             return
@@ -280,12 +293,55 @@ def setup_alerts(router: Router, ctx: AppContext, market: MarketClient) -> None:
                             f"Доходность за {day:%d.%m}: <b>{shown}</b>")
                     await fire(r, text, day.isoformat())
 
+    async def check_positions(rows) -> None:
+        """Каждая позиция портфеля: одно сообщение со всеми, кто сегодня сдвинулся больше порога."""
+        load = ctx.state.get("markets.portfolio")
+        if not load:
+            return
+        for r in rows:
+            pf = await load(r["user_id"])
+            positions = getattr(pf, "positions", None) if not isinstance(pf, Exception) else None
+            if not positions:
+                continue
+            held = [p for p in positions if abs(p.value_base) >= MIN_POSITION_VALUE]
+            symbols = [yahoo_symbol(p.symbol, p.currency) for p in held]
+            quotes = await market.quotes(symbols)
+            movers = []
+            for p, ysym, q in zip(held, symbols, quotes):
+                if isinstance(q, Exception) or q.day_pct is None or abs(q.day_pct) < r["value"]:
+                    continue
+                key = f"posalert:{r['user_id']}:{ysym}:{q.market_date.isoformat()}"
+                if await ctx.db.get_kv(key):
+                    continue
+                await ctx.db.set_kv(key, "1")
+                movers.append((p, q))
+            if not movers:
+                continue
+            movers.sort(key=lambda m: m[1].day_pct)
+            lines = [f"🔔 <b>Тревога: позиции портфеля</b> · за день больше ±{fmt(r['value'])}%", ""]
+            for p, q in movers:
+                icon = "🟢" if q.day_pct > 0 else "🔴"
+                lines.append(f"{icon} <code>{escape(p.symbol):<5}</code> <b>{q.day_pct:+.2f}%</b>".replace(".", ",")
+                             + f" · {fmt(q.price)} {escape(p.currency)}")
+            lines.append("\n<i>Цены Yahoo Finance, задержка до 15 мин. Каждая бумага — не чаще раза в день.</i>")
+            try:
+                await ctx.bot.send_message(r["user_id"], "\n".join(lines),
+                                           reply_markup=kb([Btn(text="🔕 Больше не напоминать",
+                                                                callback_data=f"pf:al:off:{r['id']}")]))
+            except TelegramForbiddenError:
+                await ctx.db.execute("UPDATE price_alerts SET active = 0 WHERE id = ?", (r["id"],))
+            except Exception:  # noqa: BLE001
+                log.exception("positions alert %s send failed", r["id"])
+
     async def check(now: float | None = None) -> None:
         all_rows = await ctx.db.fetchall("SELECT * FROM price_alerts WHERE active = 1")
         port_rows = [r for r in all_rows if r["symbol"] == PORTFOLIO]
         if port_rows:
             await check_portfolio(port_rows, now if now is not None else time.monotonic())
-        rows = [r for r in all_rows if r["symbol"] != PORTFOLIO]
+        pos_rows = [r for r in all_rows if r["symbol"] == POSITIONS]
+        if pos_rows:
+            await check_positions(pos_rows)
+        rows = [r for r in all_rows if r["symbol"] not in (PORTFOLIO, POSITIONS)]
         symbols = sorted({r["symbol"] for r in rows})
         if not symbols:
             return

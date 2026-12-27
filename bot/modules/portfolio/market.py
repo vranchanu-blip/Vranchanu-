@@ -99,23 +99,37 @@ def parse_chart(payload: dict, now: datetime | None = None) -> Quote:
 
 
 class MarketClient:
-    CACHE_TTL = 60
+    CACHE_TTL = 240   # котировки и так с задержкой до 15 минут — чаще не спрашиваем
+    GAP = 0.4         # пауза между запросами к Yahoo
 
     def __init__(self, timeout: float = 20.0):
         self._http = httpx.AsyncClient(timeout=timeout, headers={"User-Agent": USER_AGENT})
         self._cache: dict[str, tuple[float, dict]] = {}
+        self._sem: asyncio.Semaphore | None = None
 
     async def _payload(self, symbol: str) -> dict:
         hit = self._cache.get(symbol)
         if hit and time.monotonic() - hit[0] < self.CACHE_TTL:
             return hit[1]
+        if self._sem is None:
+            self._sem = asyncio.Semaphore(1)  # Yahoo ограничивает частоту: запросы по одному
+        async with self._sem:
+            hit = self._cache.get(symbol)     # пока ждали очереди, мог прийти тот же тикер
+            if hit and time.monotonic() - hit[0] < self.CACHE_TTL:
+                return hit[1]
+            try:
+                return await self._fetch(symbol)
+            finally:
+                await asyncio.sleep(self.GAP)
+
+    async def _fetch(self, symbol: str) -> dict:
         for attempt in range(4):
             resp = await self._http.get(
                 CHART_URL.format(symbol=symbol), params={"range": "2y", "interval": "1d"}
             )
             if resp.status_code not in (429, 500, 502, 503, 504) or attempt == 3:
                 break
-            await asyncio.sleep(2 * (attempt + 1))  # Yahoo ограничивает частоту запросов
+            await asyncio.sleep(5 * (attempt + 1))  # Yahoo ограничивает частоту запросов
         resp.raise_for_status()
         payload = resp.json()
         self._cache[symbol] = (time.monotonic(), payload)
