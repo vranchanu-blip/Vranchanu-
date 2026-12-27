@@ -489,6 +489,7 @@ def setup(ctx: AppContext) -> Module:
         return dict(zip((i.symbol for i in instruments), quotes_list)), pf
 
     ctx.state["markets.snapshot"] = snapshot
+    ctx.state["markets.portfolio"] = my_portfolio
     ctx.state["markets.lines"] = compact_market_lines
     ctx.state["fx.latest"] = fx_client.latest
     ctx.state["fx.lines"] = fx_lines

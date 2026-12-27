@@ -76,3 +76,42 @@ async def test_alerts_flow(env, monkeypatch):  # noqa: F811
     rid = (await db.fetchone("SELECT id FROM price_alerts WHERE active = 1"))["id"]
     r = await cb(f"pf:al:del:{rid}")
     assert "Тревог пока нет" in r.text
+
+
+async def test_preset_and_portfolio_alert(env, monkeypatch):  # noqa: F811
+    from bot.modules.portfolio.alerts import PRESET
+    from bot.modules.portfolio.ibkr import IbkrClient, parse_statement
+    from bot.modules.portfolio.market import MarketClient
+    from tests.test_ibkr import YTD_STATEMENT
+
+    async def fake_quote(self, symbol):
+        return q(100.0, 0.1)
+
+    async def fake_portfolio(self, token, query_id, fresh=False):
+        return parse_statement(YTD_STATEMENT)          # доходность за 24.11: −2,61%
+
+    monkeypatch.setattr(MarketClient, "quote", fake_quote)
+    monkeypatch.setattr(IbkrClient, "portfolio", fake_portfolio)
+    msg, cb, db, session = env
+    check = session.ctx.state["alerts.check"]
+    await msg("/start")
+    await db.execute("INSERT INTO ibkr_accounts VALUES(1, 'tok', '1', 'x')")
+
+    r = await cb("pf:al:preset")
+    assert f"Добавлено тревог: {len(PRESET) + 1}" in r.text and "💼 Мой портфель: падение за день от 2,00%" in r.text
+    r = await cb("pf:al:preset")
+    assert "Набор уже включён" in r.text
+
+    r = await cb("pf:al:new")
+    assert "💼 Мой портфель" in [b.text for row in r.reply_markup.inline_keyboard for b in row]
+
+    def fired(n):
+        return [c.text for c in session.calls[n:] if isinstance(c, SendMessage) and "Тревога</b>" in (c.text or "")]
+
+    n = len(session.calls)
+    await check(now=0.0)
+    texts = fired(n)
+    assert len(texts) == 1 and "Мой портфель" in texts[0] and "Доходность за 24.11: <b>-2,61%</b>" in texts[0]
+    n = len(session.calls)
+    await check(now=4000.0)                                   # через час — тот же отчёт, не повторяем
+    assert fired(n) == []
