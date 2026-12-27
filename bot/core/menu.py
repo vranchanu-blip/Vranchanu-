@@ -15,6 +15,7 @@ from aiogram.filters import Command, CommandObject, CommandStart
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 
+from bot.core import sysinfo
 from bot.core.registry import AppContext, Module
 from bot.core.usertz import user_zone
 
@@ -75,6 +76,7 @@ def back_to_main_kb() -> InlineKeyboardMarkup:
 
 def setup_core(ctx: AppContext, modules: list[Module]) -> Router:
     router = Router(name="core")
+    ctx.background.append(sysinfo.MONITOR.run_forever)
     admins = ctx.settings.admin_ids
 
     @router.message(CommandStart())
@@ -106,9 +108,11 @@ def setup_core(ctx: AppContext, modules: list[Module]) -> Router:
     @router.message(Command("admin"), F.from_user.id.in_(admins))
     async def admin(message: Message) -> None:
         users = await ctx.db.fetchone("SELECT COUNT(*) AS c FROM users")
+        server = await sysinfo.report(sysinfo.MONITOR)
         await message.answer(
             "🛠 <b>Админ</b>\n"
             f"Пользователей: {users['c']}\n\n"
+            f"{server}\n\n"
             "/update — обновить бота (только на сервере)\n"
             "/broadcast текст — рассылка всем"
         )
